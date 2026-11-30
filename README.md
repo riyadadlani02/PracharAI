@@ -31,6 +31,12 @@ Open http://localhost:8000, tap **Fill a sample salon**, then say or type an off
 
 Without `ANTHROPIC_API_KEY` the app runs in **demo mode**: the full loop works, but posts come from a template instead of Claude.
 
+### Deploy
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/riyadadlani02/PracharAI)
+
+Render builds the Dockerfile and sets the public URL for customer links automatically. Paste an `ANTHROPIC_API_KEY` when asked, or leave it blank for demo mode. On the free plan the app sleeps after 15 idle minutes (the first visit then takes about a minute) and the SQLite data resets on each redeploy.
+
 Or with Docker:
 
 ```bash

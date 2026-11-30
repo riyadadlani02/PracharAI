@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape
 
 from . import brain, db
 
-BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+BASE_URL = (os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:8000").rstrip("/")
 CHANNELS = ["Instagram", "Facebook", "Google Business Profile", "WhatsApp Status"]
 
 T = {
