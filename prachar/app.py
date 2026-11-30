@@ -116,9 +116,10 @@ def landing(code: str):
     e = html.escape
     return f"""<!doctype html><html lang="{camp['lang']}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(biz['name'])}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Mukta:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="/static/style.css"></head>
 <body class="landing"><main>
-<img src="/creative/{camp['id']}.svg" alt="{e(camp['data']['post']['headline'])}">
+<div class="art">{engine.creative_svg(camp, biz)}</div>
 <h1>{e(biz['name'])}</h1><p class="muted">{e(biz['city'])}</p>
 <p>{e(camp['data']['post']['caption'])}</p>
 <a class="btn primary" href="{e(wa)}">{'WhatsApp पर बात करें' if hi else 'Chat on WhatsApp'}</a>

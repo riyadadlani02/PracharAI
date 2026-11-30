@@ -29,6 +29,22 @@ function buttons(list) {
   }));
 }
 
+// Inline the SVG (not <img>) so it renders with the page's Hindi and display fonts.
+function artwork(url) {
+  const box = el("div", { className: "art" });
+  fetch(url).then((r) => r.text()).then((t) => {
+    const svg = new DOMParser().parseFromString(t, "image/svg+xml").documentElement;
+    box.replaceChildren(document.importNode(svg, true));
+    chat.scrollTop = chat.scrollHeight;
+  });
+  return box;
+}
+
+const WAIT = {
+  hi: ["आपके जैसे बिज़नेस में क्या चला, देख रहे हैं…", "हफ़्ते का प्लान बना रहे हैं…", "पोस्ट डिज़ाइन कर रहे हैं…"],
+  en: ["Checking what worked for businesses like yours…", "Planning your week…", "Designing your post…"],
+};
+
 function render(card) {
   const h = (t) => el("h4", { textContent: t });
   switch (card.type) {
@@ -41,7 +57,7 @@ function render(card) {
       return bubble("bot wide", h("🗓️ " + card.title), el("ul", { className: "plan" },
         ...card.items.map(([d, a]) => el("li", {}, el("b", { textContent: d }), " " + a))));
     case "post":
-      return bubble("bot wide", h("🎨 " + card.title), el("img", { src: card.image + "?t=" + Date.now(), alt: "Post creative" }),
+      return bubble("bot wide", h("🎨 " + card.title), artwork(card.image),
         el("div", { textContent: card.caption }),
         el("div", { className: "chips" }, ...card.channels.map((c) => el("span", { className: "chip", textContent: c }))),
         ...card.checks.map((c) => el("div", { className: "check", textContent: "🛡️ " + c })),
@@ -63,7 +79,10 @@ function render(card) {
 
 async function send(body, shown) {
   bubble("me", shown ?? body.text);
-  const typing = bubble("bot typing", "…");
+  const steps = body.text ? WAIT[biz.lang] : ["…"];
+  let i = 0;
+  const typing = bubble("bot typing", steps[0]);
+  const tick = setInterval(() => (typing.textContent = steps[Math.min(++i, steps.length - 1)]), 3500);
   try {
     const r = await fetch(`/api/businesses/${biz.id}/messages`, {
       method: "POST", headers: auth(), body: JSON.stringify(body),
@@ -73,6 +92,8 @@ async function send(body, shown) {
     for (const c of (await r.json()).cards) render(c);
   } catch (e) {
     typing.textContent = "Could not reach PracharAI. Check the server is running and try again.";
+  } finally {
+    clearInterval(tick);
   }
 }
 

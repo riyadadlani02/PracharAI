@@ -14,6 +14,7 @@ log = logging.getLogger("prachar.brain")
 
 PLAYBOOKS = json.loads((Path(__file__).parent / "playbooks.json").read_text(encoding="utf-8"))
 MODEL = os.getenv("PRACHAR_MODEL", "claude-opus-5-5")
+EFFORT = os.getenv("PRACHAR_EFFORT", "low")  # owners wait on WhatsApp; low effort keeps a brief under ~10 s
 SEASONS = {10: "festive", 11: "festive", 12: "winter", 1: "winter", 2: "winter",
            3: "summer", 4: "summer", 5: "summer"}  # Jun–Sep fall through to monsoon
 
@@ -42,18 +43,18 @@ class PlanItem(BaseModel):
 
 
 class Post(BaseModel):
-    headline: str = Field(description="3-5 words for the top of the creative")
-    offer_big: str = Field(description="The offer in 1-3 words, shown very large, e.g. a percentage or FREE")
-    offer_sub: str = Field(description="One short line: what the offer is on and until when")
+    headline: str = Field(description="2-4 words, at most 24 characters, for the top of the creative")
+    offer_big: str = Field(description="The offer in at most 10 characters, shown very large, e.g. a percentage or FREE")
+    offer_sub: str = Field(description="At most 45 characters: what the offer is on and until when")
     caption: str = Field(description="Social media caption under 300 characters")
 
 
 class Campaign(BaseModel):
     understood: str = Field(description="One sentence restating the owner's brief")
-    insights: List[str] = Field(description="Exactly 3 insights, restated from the playbook evidence")
-    plan: List[PlanItem] = Field(description="5 plan items for this week")
+    insights: List[str] = Field(description="Exactly 3 insights restated from the playbook evidence, each under 15 words")
+    plan: List[PlanItem] = Field(description="5 plan items for this week, each action under 12 words")
     post: Post
-    compliance: List[str] = Field(description="What you checked or changed so the post is honest; at least one line")
+    compliance: List[str] = Field(description="1-3 short lines on what you checked or changed so the post is honest")
 
 
 SYSTEM = """You are PracharAI, a marketing manager for small local businesses in India. Owners talk to you on WhatsApp with short voice notes or texts.
@@ -100,6 +101,7 @@ def _generate_claude(client, business, brief, lang, code, playbook, previous, fe
         system=SYSTEM.format(language=language, code=code),
         messages=[{"role": "user", "content": json.dumps(context, ensure_ascii=False)}],
         output_format=Campaign,
+        output_config={"effort": EFFORT},
     )
     if resp.stop_reason == "refusal" or resp.parsed_output is None:
         raise ValueError(f"no campaign returned (stop_reason={resp.stop_reason})")

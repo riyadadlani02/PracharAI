@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+import unicodedata
 from xml.sax.saxutils import escape
 
 from . import brain, db
@@ -155,18 +156,105 @@ def report(biz):
     }
 
 
+def _rgb(h):
+    return [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+
+
+def _hex(rgb):
+    return "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in rgb)
+
+
+def _mix(a, b, t):
+    return _hex([x + (y - x) * t for x, y in zip(_rgb(a), _rgb(b))])
+
+
+def _deep(h):
+    """Darken a shop colour until white text on it stays readable."""
+    while sum(c * w for c, w in zip(_rgb(h), (0.299, 0.587, 0.114))) > 110:
+        h = _mix(h, "#000000", 0.15)
+    return h
+
+
+def _vlen(text):
+    """Visible width in letters: Devanagari vowel signs and viramas take no column of their own."""
+    return sum(not unicodedata.category(ch).startswith("M") for ch in text)
+
+
+def _wrap(text, width, max_lines):
+    lines, cur = [], ""
+    for word in str(text).split():
+        if cur and _vlen(cur) + 1 + _vlen(word) > width:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    lines.append(cur)
+    if len(lines) == 2:  # balance the break so no word is left alone on the second line
+        words = str(text).split()
+        best = min(range(1, len(words)), key=lambda k: max(_vlen(" ".join(words[:k])), _vlen(" ".join(words[k:]))))
+        lines = [" ".join(words[:best]), " ".join(words[best:])]
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = lines[-1].rstrip(" ,.–-") + "…"
+    return lines
+
+
+def _mandala(cx, cy):
+    rings = []
+    for r, n, rx, ry in ((300, 24, 70, 22), (200, 16, 56, 18), (110, 12, 40, 14)):
+        rings += [f'<ellipse cx="{cx + r}" cy="{cy}" rx="{rx}" ry="{ry}" transform="rotate({360 * k / n:.1f} {cx} {cy})"/>'
+                  for k in range(n)]
+    rings += [f'<circle cx="{cx}" cy="{cy}" r="{r}"/>' for r in (40, 150, 250, 360)]
+    return "".join(rings)
+
+
+def _sparkles(seed, color):
+    rnd = random.Random(seed)
+    out = []
+    for _ in range(9):
+        x, y, s = rnd.randint(560, 1020), rnd.randint(60, 520), rnd.randint(8, 18)
+        out.append(f'<path d="M{x} {y - s}Q{x} {y} {x + s} {y}Q{x} {y} {x} {y + s}Q{x} {y} {x - s} {y}Q{x} {y} {x} {y - s}Z" fill="{color}"/>')
+    return "".join(out)
+
+
 def creative_svg(camp, biz):
-    p = camp["data"]["post"]
+    """1080×1080 post. Fonts resolve from the page it is inlined into (Bricolage Grotesque + Mukta)."""
+    p, hi = camp["data"]["post"], camp["lang"] == "hi"
     e = lambda v: escape(str(v))
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{e(biz['color1'])}"/><stop offset="1" stop-color="{e(biz['color2'])}"/></linearGradient></defs>
-<rect width="1080" height="1080" fill="url(#g)"/>
-<circle cx="980" cy="1000" r="420" fill="#ffffff" fill-opacity="0.12"/>
-<g font-family="Mukta, 'Noto Sans Devanagari', 'Bricolage Grotesque', sans-serif" fill="#ffffff">
-<text x="80" y="130" font-size="36" font-weight="600" letter-spacing="4">{e(biz['name'].upper())} · {e(biz['city'].upper())}</text>
-<text x="80" y="220" font-size="64" font-weight="800">{e(p['headline'])}</text>
-<text x="80" y="640" font-size="190" font-weight="800">{e(p['offer_big'])}</text>
-<text x="80" y="730" font-size="48">{e(p['offer_sub'])}</text>
-<rect x="80" y="880" width="{80 + 34 * len(camp['code'])}" height="96" rx="16" fill="#ffffff"/>
-<text x="120" y="945" font-size="52" font-weight="800" fill="#111111" letter-spacing="4">{e(camp['code'])}</text>
+    c1, c2 = _deep(biz["color1"]), _deep(biz["color2"])
+    glow, gold = _mix(biz["color2"], "#ffffff", 0.35), _mix(biz["color2"], "#ffe7a8", 0.55)
+    head = _wrap(p["headline"], 18, 2)
+    head_size = 96 if len(head) == 1 else 84
+    sub = _wrap(p["offer_sub"], 34, 2)
+    big = str(p["offer_big"])
+    big_size = min(250, int(1560 / max(_vlen(big), 1)))
+    # Offer block rests on the coupon and the headline hangs from the top; the mandala fills between.
+    sub_y = 800 - 58 * (len(sub) - 1)
+    big_y = sub_y - 132
+    code = camp["code"]
+    sparkle = _sparkles(camp["id"], gold) if brain.season() == "festive" else ""
+    font = "'Bricolage Grotesque','Mukta','Noto Sans Devanagari',system-ui,sans-serif"
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" role="img" aria-label="{e(p['headline'])}">
+<defs>
+<linearGradient id="bg{camp['id']}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c1}"/><stop offset="1" stop-color="{c2}"/></linearGradient>
+<radialGradient id="gl{camp['id']}" cx="0.85" cy="0.15" r="0.6"><stop offset="0" stop-color="{glow}" stop-opacity="0.55"/><stop offset="1" stop-color="{glow}" stop-opacity="0"/></radialGradient>
+<mask id="tk{camp['id']}"><rect x="84" y="852" width="560" height="144" rx="26" fill="#fff"/><circle cx="264" cy="852" r="18" fill="#000"/><circle cx="264" cy="996" r="18" fill="#000"/></mask>
+</defs>
+<rect width="1080" height="1080" fill="url(#bg{camp['id']})"/>
+<rect width="1080" height="1080" fill="url(#gl{camp['id']})"/>
+<g fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="2.5">{_mandala(930, 170)}</g>
+{sparkle}
+<g font-family="{font}" fill="#ffffff">
+<rect x="84" y="84" width="{min(912, 84 + 17 * _vlen(biz['name'] + biz['city']))}" height="64" rx="32" fill="#ffffff" fill-opacity="0.16"/>
+<text x="116" y="126" font-size="28" font-weight="600" letter-spacing="2">{e(biz['name'])} · {e(biz['city'])}</text>
+{"".join(f'<text x="84" y="{250 + (head_size + 8) * i}" font-size="{head_size}" font-weight="800" letter-spacing="-1">{e(line)}</text>' for i, line in enumerate(head))}
+<path d="M90 {big_y + 62:.0f} Q 420 {big_y + 40:.0f} 760 {big_y + 58:.0f}" stroke="{gold}" stroke-width="12" stroke-linecap="round" fill="none"/>
+<text x="80" y="{big_y:.0f}" font-size="{big_size}" font-weight="800" letter-spacing="-4">{e(big)}</text>
+{"".join(f'<text x="84" y="{sub_y + 58 * i:.0f}" font-size="46" font-weight="600" fill-opacity="0.94">{e(line)}</text>' for i, line in enumerate(sub))}
+<g mask="url(#tk{camp['id']})"><rect x="84" y="852" width="560" height="144" rx="26" fill="#ffffff"/><rect x="84" y="852" width="180" height="144" fill="{gold}"/></g>
+<line x1="264" y1="876" x2="264" y2="972" stroke="{c1}" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="8 8"/>
+<text x="174" y="935" text-anchor="middle" font-size="30" font-weight="800" fill="{c1}">{"कूपन" if hi else "COUPON"}</text>
+<text x="454" y="947" text-anchor="middle" font-size="{60 if len(code) <= 8 else 48}" font-weight="800" fill="#141414" letter-spacing="5">{e(code)}</text>
+<rect x="672" y="884" width="324" height="80" rx="40" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.7" stroke-width="2.5"/>
+<text x="834" y="934" text-anchor="middle" font-size="28" font-weight="600">{"WhatsApp पर बुक करें" if hi else "Book on WhatsApp"} <tspan fill="{gold}" font-weight="800">→</tspan></text>
 </g></svg>"""
