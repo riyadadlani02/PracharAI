@@ -220,7 +220,7 @@ def _sparkles(seed, color):
 def creative_svg(camp, biz):
     """1080×1080 post. Fonts resolve from the page it is inlined into (Bricolage Grotesque + Mukta)."""
     p, hi = camp["data"]["post"], camp["lang"] == "hi"
-    e = lambda v: escape(str(v))
+    e = lambda v: escape(str(v), {'"': "&quot;", "'": "&apos;"})  # values also land in attributes
     c1, c2 = _deep(biz["color1"]), _deep(biz["color2"])
     glow, gold = _mix(biz["color2"], "#ffffff", 0.35), _mix(biz["color2"], "#ffe7a8", 0.55)
     head = _wrap(p["headline"], 18, 2)
