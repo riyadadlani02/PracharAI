@@ -1,0 +1,141 @@
+"""Picks a playbook from similar businesses and turns an owner's brief into a campaign."""
+import datetime
+import json
+import logging
+import os
+from pathlib import Path
+from typing import List
+
+import anthropic
+import httpx
+from pydantic import BaseModel, Field
+
+log = logging.getLogger("prachar.brain")
+
+PLAYBOOKS = json.loads((Path(__file__).parent / "playbooks.json").read_text(encoding="utf-8"))
+MODEL = os.getenv("PRACHAR_MODEL", "claude-opus-5-5")
+SEASONS = {10: "festive", 11: "festive", 12: "winter", 1: "winter", 2: "winter",
+           3: "summer", 4: "summer", 5: "summer"}  # Jun–Sep fall through to monsoon
+
+
+def season(today=None):
+    return SEASONS.get((today or datetime.date.today()).month, "monsoon")
+
+
+def match_playbook(category, today=None):
+    rows = [p for p in PLAYBOOKS if p["category"] == category]
+    if not rows:
+        rows = [p for p in PLAYBOOKS if p["category"] == "retail"]
+    s = season(today)
+    return next((p for p in rows if p["season"] == s), next(p for p in rows if p["season"] == "any"))
+
+
+def detect_lang(text, default):
+    if any("ऀ" <= ch <= "ॿ" for ch in text):
+        return "hi"
+    return default if default in ("hi", "en") else "en"
+
+
+class PlanItem(BaseModel):
+    day: str
+    action: str
+
+
+class Post(BaseModel):
+    headline: str = Field(description="3-5 words for the top of the creative")
+    offer_big: str = Field(description="The offer in 1-3 words, shown very large, e.g. a percentage or FREE")
+    offer_sub: str = Field(description="One short line: what the offer is on and until when")
+    caption: str = Field(description="Social media caption under 300 characters")
+
+
+class Campaign(BaseModel):
+    understood: str = Field(description="One sentence restating the owner's brief")
+    insights: List[str] = Field(description="Exactly 3 insights, restated from the playbook evidence")
+    plan: List[PlanItem] = Field(description="5 plan items for this week")
+    post: Post
+    compliance: List[str] = Field(description="What you checked or changed so the post is honest; at least one line")
+
+
+SYSTEM = """You are PracharAI, a marketing manager for small local businesses in India. Owners talk to you on WhatsApp with short voice notes or texts.
+
+Turn the owner's brief into this week's campaign:
+- Write every field in {language}. For Hindi use Devanagari script and simple everyday words; keep brand names and platform names (Instagram, Google, WhatsApp) in English.
+- Ground the insights and plan in the playbook evidence provided. Restate its numbers as given and add no statistics of your own.
+- The plan uses short weekday names in {language} and covers Instagram, Facebook, Google Business Profile and WhatsApp.
+- The caption mentions the business name, includes the coupon code {code} and ends with a clear call to book or visit on WhatsApp. Emojis are welcome in moderation.
+- Keep every claim honest and checkable: discounts as the owner stated them, no guaranteed results, no cure or outcome promises for health, education or fitness, and no invented testimonials. Record what you checked or changed in `compliance`.
+"""
+
+
+def _client():
+    return anthropic.Anthropic() if os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN") else None
+
+
+def generate(business, brief, lang, code, playbook, previous=None, feedback=None):
+    """Returns a campaign dict. Uses Claude when a key is set, otherwise a template built from the playbook."""
+    client = _client()
+    if client:
+        try:
+            return _generate_claude(client, business, brief, lang, code, playbook, previous, feedback)
+        except (anthropic.APIError, ValueError) as e:  # ValueError covers refusals and schema mismatches
+            log.warning("Claude call failed, using template: %s", e)
+    return _generate_template(business, brief, lang, code, playbook, feedback)
+
+
+def _generate_claude(client, business, brief, lang, code, playbook, previous, feedback):
+    language = "Hindi" if lang == "hi" else "English"
+    context = {
+        "business": {k: business[k] for k in ("name", "category", "city")},
+        "season": season(),
+        "playbook_evidence": {"peers": playbook["peers"]["en"], "insights": playbook["insights"]["en"],
+                              "plan": playbook["plan"]["en"]},
+        "owner_brief": brief,
+    }
+    if previous:
+        context["previous_post"] = previous["post"]
+        context["owner_requested_change"] = feedback
+    resp = client.messages.parse(
+        model=MODEL,
+        max_tokens=16000,
+        system=SYSTEM.format(language=language, code=code),
+        messages=[{"role": "user", "content": json.dumps(context, ensure_ascii=False)}],
+        output_format=Campaign,
+    )
+    if resp.stop_reason == "refusal" or resp.parsed_output is None:
+        raise ValueError(f"no campaign returned (stop_reason={resp.stop_reason})")
+    return resp.parsed_output.model_dump()
+
+
+def _generate_template(business, brief, lang, code, playbook, feedback):
+    hi = lang == "hi"
+    text = feedback or brief
+    return {
+        "understood": text,
+        "insights": playbook["insights"][lang],
+        "plan": [{"day": d, "action": a} for d, a in playbook["plan"][lang]],
+        "post": {
+            "headline": business["name"],
+            "offer_big": "ऑफर" if hi else "OFFER",
+            "offer_sub": text[:60],
+            "caption": (f"{business['name']}, {business['city']}: {text} कूपन {code} दिखाएँ। बुकिंग के लिए WhatsApp करें 👇" if hi
+                        else f"{business['name']}, {business['city']}: {text} Show coupon {code}. Message us on WhatsApp to book 👇"),
+        },
+        "compliance": ["डेमो मोड: पोस्ट टेम्पलेट से बनी है, AI जाँच बंद है।" if hi
+                       else "Demo mode: post built from a template; AI checks are off."],
+    }
+
+
+def transcribe(audio: bytes, mime: str) -> str:
+    """Speech-to-text for WhatsApp voice notes via any Whisper-compatible endpoint."""
+    key = os.getenv("STT_API_KEY")
+    if not key:
+        return ""
+    r = httpx.post(
+        os.getenv("STT_URL", "https://api.openai.com/v1/audio/transcriptions"),
+        headers={"Authorization": f"Bearer {key}"},
+        data={"model": os.getenv("STT_MODEL", "whisper-1")},
+        files={"file": ("voice.ogg", audio, mime)},
+        timeout=60,
+    )
+    r.raise_for_status()
+    return r.json().get("text", "").strip()

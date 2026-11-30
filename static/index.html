@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PracharAI</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Inter:wght@400;600&family=Mukta:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><div class="logo" aria-hidden="true">प्र</div>
+      <div><h1>PracharAI</h1><p class="tag">An AI marketing manager for local businesses, on WhatsApp</p></div></div>
+    <button class="btn" id="switch" hidden>Switch business</button>
+  </header>
+
+  <section id="onboard" hidden>
+    <form class="onboard" id="form" novalidate>
+      <div><h2>Add your business</h2><p class="muted">Takes a minute. Your WhatsApp number is how PracharAI knows it's you.</p></div>
+      <div class="grid2">
+        <label>Business name<input id="f-name" name="name" required maxlength="60"></label>
+        <label>Type<select id="f-category" name="category">
+          <option value="salon">Salon</option><option value="clinic">Clinic</option><option value="coaching">Coaching centre</option>
+          <option value="cafe">Café / food</option><option value="retail">Shop / retail</option><option value="gym">Gym</option></select></label>
+        <label>City<input id="f-city" name="city" required maxlength="40"></label>
+        <label>WhatsApp number<input id="f-phone" name="phone" required inputmode="tel" placeholder="+91 98xxxxxxxx"></label>
+        <label>Language<select id="f-lang" name="lang"><option value="hi">हिंदी</option><option value="en">English</option></select></label>
+        <label>Average bill (₹)<input id="f-ticket" name="avg_ticket" type="number" min="0" value="500"></label>
+        <label>Enquiries per week today<small>Your before-PracharAI baseline</small><input id="f-base" name="baseline_enquiries" type="number" min="0" value="10"></label>
+        <label>Shop colours<span style="display:flex;gap:8px"><input id="f-c1" name="color1" type="color" value="#7a1f4b"><input id="f-c2" name="color2" type="color" value="#d98a12"></span></label>
+      </div>
+      <p class="err" id="form-err" role="alert"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" type="submit">Start</button>
+        <button class="btn" type="button" id="sample">Fill a sample salon</button></div>
+    </form>
+  </section>
+
+  <main class="app" id="app" hidden>
+    <div class="phone"><div class="screen">
+      <div class="topbar"><div class="av">प्र</div><div><b>PracharAI</b><small id="biz-line"></small></div></div>
+      <div id="chat" aria-live="polite"></div>
+      <form class="inputbar" id="send">
+        <input id="msg" autocomplete="off" placeholder="Type your offer…" aria-label="Message">
+        <button class="round" type="button" id="mic" aria-label="Speak">🎤</button>
+        <button class="round" type="submit" aria-label="Send">➤</button>
+      </form>
+    </div></div>
+
+    <section class="guide">
+      <h2>Try the whole loop</h2>
+      <ol>
+        <li>Tap 🎤 and say your offer in Hindi or English, or type it. For example: <i>दिवाली ऑफर, फेशियल पर 20% छूट</i>.</li>
+        <li>PracharAI checks what worked for similar businesses, builds a weekly plan and a ready post.</li>
+        <li>Tap <b>Approve</b> to publish, or <b>Change</b> and say what to fix.</li>
+        <li>Open the customer link from the published message. Each visit counts as an enquiry.</li>
+        <li>When a customer shows the coupon at the shop, type the coupon code here to record it.</li>
+        <li>Tap <b>Report</b> or type <i>report</i> for this week's results in rupees.</li>
+      </ol>
+      <p class="note">The same conversation runs on a WhatsApp Business number once the Cloud API is connected (see README). Voice input in this web chat uses the browser's speech recognition (Chrome and Edge).</p>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
