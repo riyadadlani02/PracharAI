@@ -1,11 +1,13 @@
+import hmac
 import html
 import logging
 import re
+import secrets
 from pathlib import Path
 from typing import Literal, Optional
 from urllib.parse import quote
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -52,9 +54,17 @@ class MessageIn(BaseModel):
     button: Optional[str] = Field(None, max_length=40)
 
 
-def _biz_or_404(bid):
+PRIVATE = ("token", "state")
+
+
+def public(biz):
+    return {k: v for k, v in biz.items() if k not in PRIVATE}
+
+
+def _authorized(bid, token):
+    """The web chat has no login; each business holds a secret key issued at sign-up."""
     biz = db.business(bid)
-    if not biz:
+    if not biz or not token or not hmac.compare_digest(biz["token"], token):
         raise HTTPException(404, "business not found")
     return biz
 
@@ -65,27 +75,24 @@ def index():
 
 
 @app.post("/api/businesses")
-def upsert_business(b: BusinessIn):
-    existing = db.business_by_phone(b.phone)
-    fields = b.model_dump()
-    if existing:
-        db.run("UPDATE businesses SET name=?, category=?, city=?, lang=?, color1=?, color2=?, avg_ticket=?, "
-               "baseline_enquiries=? WHERE id=?", b.name, b.category, b.city, b.lang, b.color1, b.color2,
-               b.avg_ticket, b.baseline_enquiries, existing["id"])
-        return db.business(existing["id"])
+def create_business(b: BusinessIn):
+    # ponytail: no phone verification yet; add a WhatsApp OTP before real owners sign up on the web
+    if db.business_by_phone(b.phone):
+        raise HTTPException(409, "this WhatsApp number is already registered")
+    fields = {**b.model_dump(), "token": secrets.token_urlsafe(24)}
     bid = db.run(f"INSERT INTO businesses ({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})",
                  *fields.values())
-    return db.business(bid)
+    return {**public(db.business(bid)), "token": fields["token"]}  # the only time the key is returned
 
 
 @app.get("/api/businesses/{bid}")
-def get_business(bid: int):
-    return _biz_or_404(bid)
+def get_business(bid: int, x_business_key: Optional[str] = Header(None)):
+    return public(_authorized(bid, x_business_key))
 
 
 @app.post("/api/businesses/{bid}/messages")
-def post_message(bid: int, m: MessageIn):
-    return {"cards": engine.handle(_biz_or_404(bid), message=m.text, button=m.button)}
+def post_message(bid: int, m: MessageIn, x_business_key: Optional[str] = Header(None)):
+    return {"cards": engine.handle(_authorized(bid, x_business_key), message=m.text, button=m.button)}
 
 
 @app.get("/creative/{cid}.svg")

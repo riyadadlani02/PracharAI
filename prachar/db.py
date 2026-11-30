@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS businesses (
   avg_ticket INTEGER NOT NULL DEFAULT 500,
   baseline_enquiries INTEGER NOT NULL DEFAULT 0,
   state TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS businesses_phone ON businesses(phone);

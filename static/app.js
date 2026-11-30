@@ -1,6 +1,8 @@
 const $ = (s) => document.querySelector(s);
 const chat = $("#chat");
 let biz = null;
+let key = null;
+const auth = () => ({ "Content-Type": "application/json", "X-Business-Key": key });
 
 function el(tag, props = {}, ...kids) {
   const n = Object.assign(document.createElement(tag), props);
@@ -64,7 +66,7 @@ async function send(body, shown) {
   const typing = bubble("bot typing", "…");
   try {
     const r = await fetch(`/api/businesses/${biz.id}/messages`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", headers: auth(), body: JSON.stringify(body),
     });
     if (!r.ok) throw new Error(await r.text());
     typing.remove();
@@ -117,7 +119,7 @@ function showOnboard() {
 }
 
 $("#sample").onclick = () => {
-  Object.entries({ "f-name": "Glow Studio", "f-category": "salon", "f-city": "Bhopal", "f-phone": "+91 90000 00001",
+  Object.entries({ "f-name": "Glow Studio", "f-category": "salon", "f-city": "Bhopal", "f-phone": "+91 9" + String(Math.floor(Math.random() * 1e9)).padStart(9, "0"),
     "f-lang": "hi", "f-ticket": 1200, "f-base": 9 }).forEach(([id, v]) => ($("#" + id).value = v));
 };
 
@@ -133,7 +135,8 @@ $("#form").onsubmit = async (e) => {
     return;
   }
   biz = await r.json();
-  try { localStorage.setItem("prachar_biz", biz.id); } catch {}
+  key = biz.token;
+  try { localStorage.setItem("prachar_biz", JSON.stringify({ id: biz.id, key })); } catch {}
   chat.replaceChildren();
   showApp();
 };
@@ -141,15 +144,17 @@ $("#form").onsubmit = async (e) => {
 $("#switch").onclick = () => {
   try { localStorage.removeItem("prachar_biz"); } catch {}
   biz = null;
+  key = null;
   chat.replaceChildren();
   showOnboard();
 };
 
 (async () => {
-  let id = null;
-  try { id = localStorage.getItem("prachar_biz"); } catch {}
-  if (id) {
-    const r = await fetch(`/api/businesses/${id}`);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("prachar_biz")); } catch {}
+  if (saved?.id && saved?.key) {
+    key = saved.key;
+    const r = await fetch(`/api/businesses/${saved.id}`, { headers: auth() });
     if (r.ok) { biz = await r.json(); return showApp(); }
   }
   showOnboard();

@@ -15,7 +15,14 @@ def test_full_loop():
     biz = c.post("/api/businesses", json={"name": "Glow Studio", "category": "salon", "city": "Bhopal",
                                           "phone": "9000000001", "avg_ticket": 1200, "baseline_enquiries": 9}).json()
     assert biz["phone"] == "919000000001"
-    say = lambda **b: c.post(f"/api/businesses/{biz['id']}/messages", json=b).json()["cards"]
+    h = {"X-Business-Key": biz["token"]}
+    say = lambda **b: c.post(f"/api/businesses/{biz['id']}/messages", json=b, headers=h).json()["cards"]
+
+    # another person can't read or drive this business, or re-register its number
+    assert c.get(f"/api/businesses/{biz['id']}").status_code == 404
+    assert c.post(f"/api/businesses/{biz['id']}/messages", json={"text": "hi"}, headers={"X-Business-Key": "x"}).status_code == 404
+    assert c.post("/api/businesses", json={"name": "Evil", "category": "salon", "city": "Indore", "phone": "9000000001"}).status_code == 409
+    assert "token" not in c.get(f"/api/businesses/{biz['id']}", headers=h).json()
 
     cards = say(text="दिवाली ऑफर, फेशियल पर 20% छूट")
     assert [x["type"] for x in cards] == ["text", "insights", "plan", "post"]

@@ -63,4 +63,4 @@ prachar/db.py         SQLite: businesses, campaigns, events
 static/               web chat
 ```
 
-The web chat identifies a business by its id and has no login, so treat a deployment as a demo. On WhatsApp the owner is identified by their phone number.
+Sign-up issues each business a secret key, which the web chat keeps in the browser and sends with every request. The phone number is not verified yet (a WhatsApp OTP is the next step), so treat a public deployment as a demo. On WhatsApp the owner is identified by their phone number. Post images and customer links are public by design.
