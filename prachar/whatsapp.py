@@ -3,13 +3,15 @@ import hashlib
 import hmac
 import logging
 import os
+import secrets
+import threading
 
 import httpx
 
 from . import brain, db, engine
 
 log = logging.getLogger("prachar.whatsapp")
-GRAPH = "https://graph.facebook.com/v21.0"
+GRAPH = "https://graph.facebook.com/v27.0"
 TOKEN = os.getenv("WA_TOKEN", "")
 PHONE_ID = os.getenv("WA_PHONE_NUMBER_ID", "")
 APP_SECRET = os.getenv("WA_APP_SECRET", "")
@@ -27,11 +29,14 @@ def signature_ok(body: bytes, header: str) -> bool:
     return hmac.compare_digest(expected, header or "")
 
 
-def _send(to, payload):
-    r = httpx.post(f"{GRAPH}/{PHONE_ID}/messages", headers={"Authorization": f"Bearer {TOKEN}"},
-                   json={"messaging_product": "whatsapp", "to": to, **payload}, timeout=30)
+def _send_raw(body):
+    r = httpx.post(f"{GRAPH}/{PHONE_ID}/messages", headers={"Authorization": f"Bearer {TOKEN}"}, json=body, timeout=30)
     if r.status_code >= 400:
         log.error("WhatsApp send failed %s: %s", r.status_code, r.text)
+
+
+def _send(to, payload):
+    _send_raw({"messaging_product": "whatsapp", "to": to, **payload})
 
 
 def _download(media_id):
@@ -55,8 +60,12 @@ def card_to_messages(card):
         head = f"*{card['title']}*" + (f"\n_{card['peers']}_" if t == "insights" else "")
         body = head + "\n" + "\n".join(f"• {x}" for x in lines)
     elif t == "post":
-        body = (f"*{card['title']}*\n\n{card['caption']}\n\n🖼️ {engine.BASE_URL}{card['image']}\n\n"
-                + "\n".join(f"🛡️ {c}" for c in card["checks"]))
+        body = f"*{card['title']}*\n\n{card['caption']}\n\n" + "\n".join(f"🛡️ {c}" for c in card["checks"])
+        image = {"type": "image", "image": {"link": engine.BASE_URL + card["image"].replace(".svg", ".jpg")}}
+        return [{"type": "interactive", "interactive": {
+            "type": "button", "header": image, "body": {"text": body[:1024]},
+            "action": {"buttons": [{"type": "reply", "reply": {"id": b["id"], "title": b["title"][:20]}}
+                                   for b in card["buttons"][:3]]}}}]
     elif t == "published":
         body = (f"*{card['title']}*\n" + "\n".join(
                     f"{c['name']}: {c['status']}" + (f" {c['url']}" if c["url"] else "") for c in card["channels"]) +
@@ -87,27 +96,74 @@ def process(payload: dict):
                     log.exception("failed to handle WhatsApp message %s", m.get("id"))
 
 
-def _process_one(m):
-    sender = m["from"]
-    biz = db.business_by_phone(sender)
-    if not biz:
-        _send(sender, {"type": "text", "text": {"body":
-              f"नमस्ते! PracharAI इस्तेमाल करने के लिए पहले अपना बिज़नेस जोड़ें: {engine.BASE_URL}/?phone={sender}\n"
-              f"Hello! Add your business first: {engine.BASE_URL}/?phone={sender}"}})
-        return
+SIGNUP = {
+    "hi": {"ask": "नमस्ते! 🙏 मैं PracharAI हूँ, आपका मार्केटिंग मैनेजर। शुरू करने के लिए एक मैसेज या वॉइस नोट में बताइए: "
+                  "दुकान का नाम, आपका काम क्या है (सैलून, कैफ़े, क्लिनिक, कोचिंग, जिम या दुकान) और कौन सा शहर।",
+           "missing": "बस यह और बताइए: {fields}", "fields": {"name": "दुकान का नाम", "category": "काम क्या है", "city": "शहर"},
+           "done": "✅ {name}, {city} जुड़ गया! अब इस हफ़्ते का ऑफर बताइए, बोलकर या लिखकर।",
+           "web": "नमस्ते! PracharAI इस्तेमाल करने के लिए पहले अपना बिज़नेस जोड़ें: {link}",
+           "voice": "माफ़ कीजिए, वॉइस नोट समझ नहीं आया। कृपया लिखकर भेजें।"},
+    "en": {"ask": "Hello! 🙏 I'm PracharAI, your marketing manager. To start, send one message or voice note with: "
+                  "your shop's name, what you do (salon, café, clinic, coaching, gym or shop) and your city.",
+           "missing": "Just tell me: {fields}", "fields": {"name": "shop name", "category": "what you do", "city": "city"},
+           "done": "✅ {name}, {city} is set up! Now tell me this week's offer, by voice note or text.",
+           "web": "Hello! Add your business first: {link}",
+           "voice": "Sorry, I could not process that voice note. Please type it."},
+}
+
+
+def _incoming_text(m):
+    """Text of a text or voice message; None for other kinds; '' when a voice note can't be transcribed."""
     kind = m.get("type")
     if kind == "text":
-        cards = engine.handle(biz, message=m["text"]["body"])
-    elif kind == "interactive":
-        cards = engine.handle(biz, button=m["interactive"]["button_reply"]["id"])
-    elif kind == "audio":
+        return m["text"]["body"]
+    if kind == "audio":
         audio, mime = _download(m["audio"]["id"])
-        heard = brain.transcribe(audio, mime)
-        cards = engine.handle(biz, message=heard) if heard else [engine.text(
-            "माफ़ कीजिए, वॉइस नोट समझ नहीं आया। कृपया लिखकर भेजें।" if biz["lang"] == "hi"
-            else "Sorry, I could not process that voice note. Please type it.")]
+        return brain.transcribe(audio, mime)
+    return None
+
+
+def _signup(sender, msg):
+    """New numbers sign up in the chat: Claude reads name, type and city from whatever they send."""
+    lang = brain.detect_lang(msg or "", "en")  # Devanagari → Hindi posts, otherwise English
+    s = SIGNUP[lang]
+    if not brain._client():
+        return [engine.text(s["web"].format(link=f"{engine.BASE_URL}/?phone={sender}"))]
+    got = brain.signup_details(msg) if msg else None
+    missing = [k for k in ("name", "category", "city") if not (got or {}).get(k)]
+    if len(missing) == 3:  # first hello: we don't know their language yet, so ask in both
+        return [engine.text(SIGNUP["hi"]["ask"] + "\n\n" + SIGNUP["en"]["ask"])]
+    if missing:
+        return [engine.text(s["missing"].format(fields=", ".join(s["fields"][k] for k in missing)))]
+    fields = {"name": got["name"][:60], "category": got["category"], "city": got["city"][:40], "phone": sender,
+              "lang": lang, "token": secrets.token_urlsafe(24)}
+    db.run(f"INSERT INTO businesses ({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})", *fields.values())
+    threading.Thread(target=brain.trends, args=(fields, lang), daemon=True).start()  # ready by the first offer
+    return [engine.text(s["done"].format(**fields))]
+
+
+def _typing(message_id):
+    """Marks the message read and shows 'typing…' while Claude works (WhatsApp hides it after 25 s or on reply)."""
+    _send_raw({"messaging_product": "whatsapp", "status": "read", "message_id": message_id,
+               "typing_indicator": {"type": "text"}})
+
+
+def _process_one(m):
+    sender = m["from"]
+    if "id" in m:
+        _typing(m["id"])
+    biz = db.business_by_phone(sender)
+    if not biz:
+        # ponytail: each message is read on its own; a partial answer is asked again for the missing parts only
+        msg = _incoming_text(m)
+        cards = _signup(sender, msg)
+    elif m.get("type") == "interactive":
+        cards = engine.handle(biz, button=m["interactive"]["button_reply"]["id"])
     else:
-        return
+        msg = _incoming_text(m)
+        if msg is None:
+            return
+        cards = engine.handle(biz, message=msg) if msg else [engine.text(SIGNUP[biz["lang"]]["voice"])]
     for card in cards:
         for msg in card_to_messages(card):
             _send(sender, msg)

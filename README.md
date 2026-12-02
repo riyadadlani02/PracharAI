@@ -48,7 +48,9 @@ docker build -t pracharai . && docker run -p 8000:8000 --env-file .env pracharai
 1. Create a Meta developer app with the WhatsApp product and get a test number.
 2. Fill `WA_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_APP_SECRET`, and choose any `WA_VERIFY_TOKEN`.
 3. Deploy somewhere public (set `PUBLIC_BASE_URL` to that URL) and set the webhook URL to `https://<your-host>/webhook` with the same verify token. Subscribe to `messages`.
-4. Register the owner's number in the web app first. Messages from unknown numbers get a sign-up link.
+4. A new number signs up in the chat: PracharAI asks for the shop's name, type and city (one message or voice note is enough), then asks for this week's offer. Without an `ANTHROPIC_API_KEY` it sends a web sign-up link instead.
+
+Each post arrives as the image with its caption and Approve / Change buttons. Owners forward that image to their WhatsApp Status, since WhatsApp has no API for posting a Status.
 
 ## Post to real accounts
 

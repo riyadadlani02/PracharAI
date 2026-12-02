@@ -5,7 +5,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import List
+from typing import List, Literal, Optional
 
 import anthropic
 import httpx
@@ -51,6 +51,29 @@ class Post(BaseModel):
     offer_big: str = Field(description="The offer in at most 10 characters, shown very large, e.g. a percentage or FREE")
     offer_sub: str = Field(description="At most 45 characters: what the offer is on and until when")
     caption: str = Field(description="Social media caption under 300 characters")
+
+
+class Signup(BaseModel):
+    name: Optional[str] = Field(description="The business name, if the message gives it")
+    category: Optional[Literal["salon", "clinic", "coaching", "cafe", "retail", "gym"]] = Field(
+        description="The closest business type, if the message says what the business does; shops of any kind are retail")
+    city: Optional[str] = Field(description="The city or town, if the message gives it")
+
+
+def signup_details(message):
+    """Reads business name, type and city from an owner's free-form WhatsApp message."""
+    client = _client()
+    if not client:
+        return None
+    try:
+        resp = client.messages.parse(
+            model=MODEL, max_tokens=2000, output_format=Signup, output_config={"effort": "low"},
+            system="Extract the small business's details from the owner's message. Leave a field empty when the message does not give it.",
+            messages=[{"role": "user", "content": message}])
+        return resp.parsed_output.model_dump() if resp.parsed_output else None
+    except (anthropic.APIError, ValueError) as e:
+        log.warning("signup extraction failed: %s", e)
+        return None
 
 
 class Trend(BaseModel):
