@@ -3,6 +3,7 @@
 The web chat and the WhatsApp webhook both call `handle` and render the cards their own way.
 """
 import json
+import math
 import os
 import random
 import re
@@ -166,23 +167,21 @@ def report(biz):
     }
 
 
-def _rgb(h):
-    return [int(h[i:i + 2], 16) for i in (1, 3, 5)]
+# One palette per business type, picked for how that trade looks in India; festive months override all of them.
+PALETTES = {  # bg, ink, seal, seal text, sticker shadow
+    "salon": ("#f9d7d3", "#4a1030", "#b8235a", "#fff4ee", "#f2b134"),
+    "cafe": ("#1f3b2d", "#fdf1dc", "#f6c453", "#1f3b2d", "#e8892b"),
+    "coaching": ("#ffd43b", "#1a1f5c", "#1a1f5c", "#ffd43b", "#e63946"),
+    "clinic": ("#dff1ec", "#0e3b43", "#12807a", "#ffffff", "#ff8a65"),
+    "gym": ("#1736d6", "#ffffff", "#ff6a13", "#ffffff", "#ffe14d"),
+    "retail": ("#5b1a7a", "#fff3e0", "#ff3d7f", "#ffffff", "#ffc93c"),
+    "festive": ("#6e0f23", "#fff1d6", "#f5a623", "#4a0a17", "#ffd84d"),
+}
 
 
-def _hex(rgb):
-    return "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in rgb)
-
-
-def _mix(a, b, t):
-    return _hex([x + (y - x) * t for x, y in zip(_rgb(a), _rgb(b))])
-
-
-def _deep(h):
-    """Darken a shop colour until white text on it stays readable."""
-    while sum(c * w for c, w in zip(_rgb(h), (0.299, 0.587, 0.114))) > 110:
-        h = _mix(h, "#000000", 0.15)
-    return h
+def _dark(a, b):
+    lum = lambda h: sum(int(h[i:i + 2], 16) * w for i, w in ((1, .299), (3, .587), (5, .114)))
+    return a if lum(a) < lum(b) else b
 
 
 def _vlen(text):
@@ -209,21 +208,27 @@ def _wrap(text, width, max_lines):
     return lines
 
 
-def _mandala(cx, cy):
-    rings = []
-    for r, n, rx, ry in ((300, 24, 70, 22), (200, 16, 56, 18), (110, 12, 40, 14)):
-        rings += [f'<ellipse cx="{cx + r}" cy="{cy}" rx="{rx}" ry="{ry}" transform="rotate({360 * k / n:.1f} {cx} {cy})"/>'
-                  for k in range(n)]
-    rings += [f'<circle cx="{cx}" cy="{cy}" r="{r}"/>' for r in (40, 150, 250, 360)]
-    return "".join(rings)
+def _seal(cx, cy, r, points=36):
+    """Scalloped sticker outline, like the label on a mithai box."""
+    pts = []
+    for k in range(points * 2):
+        a = math.pi * k / points
+        rr = r if k % 2 == 0 else r * 0.93
+        pts.append(f"{cx + rr * math.cos(a):.1f},{cy + rr * math.sin(a):.1f}")
+    return "M" + "L".join(pts) + "Z"
 
 
-def _sparkles(seed, color):
-    rnd = random.Random(seed)
-    out = []
-    for _ in range(9):
-        x, y, s = rnd.randint(560, 1020), rnd.randint(60, 520), rnd.randint(8, 18)
-        out.append(f'<path d="M{x} {y - s}Q{x} {y} {x + s} {y}Q{x} {y} {x} {y + s}Q{x} {y} {x - s} {y}Q{x} {y} {x} {y - s}Z" fill="{color}"/>')
+def _toran(ink):
+    """Marigold garland hung across the top for festive months."""
+    out = [f'<path d="M-10 26 Q270 52 540 26 Q810 52 1090 26" stroke="{ink}" stroke-opacity="0.5" stroke-width="3" fill="none"/>']
+    for i, x in enumerate(range(30, 1080, 56)):
+        top = 26 + 13 * math.sin(math.pi * (x % 540) / 540)
+        out.append(f'<ellipse cx="{x - 9}" cy="{top + 6:.0f}" rx="11" ry="5" fill="#2f7d32" transform="rotate(-30 {x - 9} {top + 6:.0f})"/>'
+                   f'<ellipse cx="{x + 9}" cy="{top + 6:.0f}" rx="11" ry="5" fill="#3c9a3f" transform="rotate(30 {x + 9} {top + 6:.0f})"/>')
+        for j in range((2, 3, 2, 4)[i % 4]):
+            y = top + 22 + 24 * j
+            out.append(f'<circle cx="{x}" cy="{y:.0f}" r="13" fill="{("#f5a623", "#ff7a1a")[(i + j) % 2]}"/>'
+                       f'<circle cx="{x}" cy="{y:.0f}" r="5" fill="#c4560f"/>')
     return "".join(out)
 
 
@@ -231,42 +236,40 @@ def creative_svg(camp, biz):
     """1080×1080 post. Fonts resolve from the page it is inlined into (Bricolage Grotesque + Mukta)."""
     p, hi = camp["data"]["post"], camp["lang"] == "hi"
     e = lambda v: escape(str(v), {'"': "&quot;", "'": "&apos;"})  # values also land in attributes
-    c1, c2 = _deep(biz["color1"]), _deep(biz["color2"])
-    glow, gold = _mix(biz["color2"], "#ffffff", 0.35), _mix(biz["color2"], "#ffe7a8", 0.55)
-    head = _wrap(p["headline"], 18, 2)
-    head_size = 96 if len(head) == 1 else 84
-    sub = _wrap(p["offer_sub"], 34, 2)
-    big = str(p["offer_big"])
-    big_size = min(250, int(1560 / max(_vlen(big), 1)))
-    # Offer block rests on the coupon and the headline hangs from the top; the mandala fills between.
-    sub_y = 800 - 58 * (len(sub) - 1)
-    big_y = sub_y - 132
+    festive = brain.season() == "festive"
+    bg, ink, seal, seal_ink, pop = PALETTES.get("festive" if festive else biz["category"], PALETTES["retail"])
+    dark = _dark(bg, ink)
+    top = 56 if festive else 0
+    head = _wrap(p["headline"], 17, 2)
+    head_size = 92 if len(head) == 1 else 78
+    sub_y = 300 + top + (head_size + 4) * (len(head) - 1) + 96
+    sub = _wrap(p["offer_sub"], 20, 3)
+    big = _wrap(p["offer_big"], 7, 2)
+    big_size = min(150, int(310 / (0.6 * max(_vlen(l) for l in big))))
+    big_y = 650 - (big_size * 0.92) * (len(big) - 1) / 2 + big_size * 0.34
     code = camp["code"]
-    sparkle = _sparkles(camp["id"], gold) if brain.season() == "festive" else ""
     font = "'Bricolage Grotesque','Mukta','Noto Sans Devanagari',system-ui,sans-serif"
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" role="img" aria-label="{e(p['headline'])}">
-<defs>
-<linearGradient id="bg{camp['id']}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c1}"/><stop offset="1" stop-color="{c2}"/></linearGradient>
-<radialGradient id="gl{camp['id']}" cx="0.85" cy="0.15" r="0.6"><stop offset="0" stop-color="{glow}" stop-opacity="0.55"/><stop offset="1" stop-color="{glow}" stop-opacity="0"/></radialGradient>
-<mask id="tk{camp['id']}"><rect x="84" y="852" width="560" height="144" rx="26" fill="#fff"/><circle cx="264" cy="852" r="18" fill="#000"/><circle cx="264" cy="996" r="18" fill="#000"/></mask>
-</defs>
-<rect width="1080" height="1080" fill="url(#bg{camp['id']})"/>
-<rect width="1080" height="1080" fill="url(#gl{camp['id']})"/>
-<g fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="2.5">{_mandala(930, 170)}</g>
-{sparkle}
-<g font-family="{font}" fill="#ffffff">
-<rect x="84" y="84" width="{min(912, 84 + 17 * _vlen(biz['name'] + biz['city']))}" height="64" rx="32" fill="#ffffff" fill-opacity="0.16"/>
-<text x="116" y="126" font-size="28" font-weight="600" letter-spacing="2">{e(biz['name'])} · {e(biz['city'])}</text>
-{"".join(f'<text x="84" y="{250 + (head_size + 8) * i}" font-size="{head_size}" font-weight="800" letter-spacing="-1">{e(line)}</text>' for i, line in enumerate(head))}
-<path d="M90 {big_y + 62:.0f} Q 420 {big_y + 40:.0f} 760 {big_y + 58:.0f}" stroke="{gold}" stroke-width="12" stroke-linecap="round" fill="none"/>
-<text x="80" y="{big_y:.0f}" font-size="{big_size}" font-weight="800" letter-spacing="-4">{e(big)}</text>
-{"".join(f'<text x="84" y="{sub_y + 58 * i:.0f}" font-size="46" font-weight="600" fill-opacity="0.94">{e(line)}</text>' for i, line in enumerate(sub))}
-<g mask="url(#tk{camp['id']})"><rect x="84" y="852" width="560" height="144" rx="26" fill="#ffffff"/><rect x="84" y="852" width="180" height="144" fill="{gold}"/></g>
-<line x1="264" y1="876" x2="264" y2="972" stroke="{c1}" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="8 8"/>
-<text x="174" y="935" text-anchor="middle" font-size="30" font-weight="800" fill="{c1}">{"कूपन" if hi else "COUPON"}</text>
-<text x="454" y="947" text-anchor="middle" font-size="{60 if len(code) <= 8 else 48}" font-weight="800" fill="#141414" letter-spacing="5">{e(code)}</text>
-<rect x="672" y="884" width="324" height="80" rx="40" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.7" stroke-width="2.5"/>
-<text x="834" y="934" text-anchor="middle" font-size="28" font-weight="600">{"WhatsApp पर बुक करें" if hi else "Book on WhatsApp"} <tspan fill="{gold}" font-weight="800">→</tspan></text>
+<defs><mask id="tk{camp['id']}"><rect x="84" y="868" width="540" height="128" rx="22" fill="#fff"/><circle cx="250" cy="868" r="16" fill="#000"/><circle cx="250" cy="996" r="16" fill="#000"/></mask></defs>
+<rect width="1080" height="1080" fill="{bg}"/>
+{_toran(ink) if festive else ""}
+<g transform="rotate(-8 815 650)">
+<path d="{_seal(827, 664, 205)}" fill="{pop}"/>
+<path d="{_seal(815, 650, 205)}" fill="{seal}"/>
+<circle cx="815" cy="650" r="171" fill="none" stroke="{seal_ink}" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round"/>
+</g>
+<g font-family="{font}" fill="{ink}">
+<text x="84" y="{136 + top}" font-size="36" font-weight="800">{e(biz['name'])}</text>
+<text x="84" y="{180 + top}" font-size="28" font-weight="600" fill-opacity="0.72">{e(biz['city'])}</text>
+{"".join(f'<text x="80" y="{300 + top + (head_size + 4) * i}" font-size="{head_size}" font-weight="800" letter-spacing="-2">{e(line)}</text>' for i, line in enumerate(head))}
+{"".join(f'<text x="84" y="{sub_y + 54 * i}" font-size="44" font-weight="600">{e(line)}</text>' for i, line in enumerate(sub))}
+<g transform="rotate(-8 815 650)" fill="{seal_ink}" text-anchor="middle">{"".join(f'<text x="815" y="{big_y + big_size * 0.92 * i:.0f}" font-size="{big_size}" font-weight="800" letter-spacing="-3">{e(line)}</text>' for i, line in enumerate(big))}</g>
+<g mask="url(#tk{camp['id']})"><rect x="84" y="868" width="540" height="128" rx="22" fill="#fffdf8"/><rect x="84" y="868" width="166" height="128" fill="{pop}"/></g>
+<line x1="250" y1="890" x2="250" y2="974" stroke="{dark}" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="8 8"/>
+<text x="167" y="943" text-anchor="middle" font-size="30" font-weight="800" fill="{_dark(pop, '#1c1c1c')}">{"कूपन" if hi else "Coupon"}</text>
+<text x="437" y="952" text-anchor="middle" font-size="{58 if len(code) <= 8 else 46}" font-weight="800" fill="{dark}" letter-spacing="4">{e(code)}</text>
+<rect x="652" y="892" width="344" height="80" rx="40" fill="{ink}"/>
+<text x="824" y="943" text-anchor="middle" font-size="30" font-weight="800" fill="{bg}">{"WhatsApp पर बुक करें" if hi else "Book on WhatsApp"}</text>
 </g></svg>"""
 
 
