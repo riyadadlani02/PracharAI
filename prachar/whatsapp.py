@@ -100,14 +100,14 @@ SIGNUP = {
     "hi": {"ask": "नमस्ते! 🙏 मैं PracharAI हूँ, आपका मार्केटिंग मैनेजर। शुरू करने के लिए एक मैसेज या वॉइस नोट में बताइए: "
                   "दुकान का नाम, आपका काम क्या है (सैलून, कैफ़े, क्लिनिक, कोचिंग, जिम या दुकान) और कौन सा शहर।",
            "missing": "बस यह और बताइए: {fields}", "fields": {"name": "दुकान का नाम", "category": "काम क्या है", "city": "शहर"},
-           "done": "✅ {name}, {city} जुड़ गया! अब इस हफ़्ते का ऑफर बताइए, बोलकर या लिखकर।",
+           "done": "✅ {name}, {city} जुड़ गया! अब इस हफ़्ते का ऑफर बताइए, बोलकर या लिखकर। अपनी दुकान या काम की एक फ़ोटो भी भेजें, पोस्ट उसी से बनेगी 📸",
            "web": "नमस्ते! PracharAI इस्तेमाल करने के लिए पहले अपना बिज़नेस जोड़ें: {link}",
            "voice": "माफ़ कीजिए, वॉइस नोट समझ नहीं आया। कृपया लिखकर भेजें।",
            "deleted": "🗑️ आपका सारा डेटा मिटा दिया गया। दोबारा शुरू करने के लिए कभी भी hi भेजें।"},
     "en": {"ask": "Hello! 🙏 I'm PracharAI, your marketing manager. To start, send one message or voice note with: "
                   "your shop's name, what you do (salon, café, clinic, coaching, gym or shop) and your city.",
            "missing": "Just tell me: {fields}", "fields": {"name": "shop name", "category": "what you do", "city": "city"},
-           "done": "✅ {name}, {city} is set up! Now tell me this week's offer, by voice note or text.",
+           "done": "✅ {name}, {city} is set up! Now tell me this week's offer, by voice note or text. Send a photo of your shop or work too and your posts will use it 📸",
            "web": "Hello! Add your business first: {link}",
            "voice": "Sorry, I could not process that voice note. Please type it.",
            "deleted": "🗑️ All your data has been deleted. Send hi any time to start again."},
@@ -161,6 +161,9 @@ def _process_one(m):
         cards = _signup(sender, msg)
     elif m.get("type") == "interactive":
         cards = engine.handle(biz, button=m["interactive"]["button_reply"]["id"])
+    elif m.get("type") == "image":
+        photo, _ = _download(m["image"]["id"])
+        cards = engine.add_photo(biz, photo, m["image"].get("caption", ""))
     else:
         msg = _incoming_text(m)
         if msg is None:

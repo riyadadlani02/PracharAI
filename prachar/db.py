@@ -39,6 +39,12 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL CHECK (kind IN ('click', 'redeem')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS photos (
+  id INTEGER PRIMARY KEY,
+  business_id INTEGER NOT NULL REFERENCES businesses(id),
+  jpeg BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -82,7 +88,18 @@ def delete_business(bid):
     with conn() as c:
         c.execute("DELETE FROM events WHERE campaign_id IN (SELECT id FROM campaigns WHERE business_id = ?)", (bid,))
         c.execute("DELETE FROM campaigns WHERE business_id = ?", (bid,))
+        c.execute("DELETE FROM photos WHERE business_id = ?", (bid,))
         c.execute("DELETE FROM businesses WHERE id = ?", (bid,))
+
+
+def latest_photo(bid):
+    row = one("SELECT id FROM photos WHERE business_id = ? ORDER BY id DESC LIMIT 1", bid)
+    return row and row["id"]
+
+
+def photo(pid):
+    row = one("SELECT jpeg FROM photos WHERE id = ?", pid)
+    return row and row["jpeg"]
 
 
 def business_by_phone(phone):

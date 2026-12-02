@@ -119,7 +119,8 @@ PRIVACY = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <h1>Privacy policy</h1><p class="muted">PracharAI demo · updated 3 December 2026</p>
 <h2>What we collect</h2>
 <p>When a business owner uses PracharAI on the web or WhatsApp we store: the business name, type and city, the phone number
-it was registered with, the briefs and replies sent in the chat (voice notes are transcribed to text), the campaigns
+it was registered with, the briefs and replies sent in the chat (voice notes are transcribed to text), photos the owner
+sends for their posts, the campaigns
 generated, and counts of coupon link clicks and redemptions. We do not collect data about the owner's customers.</p>
 <h2>How it is used</h2>
 <p>Only to create and publish marketing posts for that business. Messages are processed by Anthropic (Claude) to write
@@ -129,7 +130,7 @@ data with anyone else, and we do not use it for advertising.</p>
 <p>This is a demo. Data lives on the demo server only and is erased every time the demo is redeployed.</p>
 <h2 id="delete">Delete your data</h2>
 <p>Send <b>DELETE</b> to the PracharAI WhatsApp number from the phone number you registered with. Everything stored for
-your business (details, chats, campaigns and coupon counts) is erased at once and you get a confirmation message.
+your business (details, chats, photos, campaigns and coupon counts) is erased at once and you get a confirmation message.
 Posts already published to Facebook, Instagram or Google stay there; remove them from those apps.</p>
 <p><a href="/">Back to PracharAI</a></p></main></body></html>"""
 

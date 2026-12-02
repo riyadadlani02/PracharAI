@@ -2,6 +2,7 @@
 
 The web chat and the WhatsApp webhook both call `handle` and render the cards their own way.
 """
+import base64
 import json
 import math
 import os
@@ -29,6 +30,7 @@ T = {
         "rep": "हफ़्ते की रिपोर्ट", "enq": "पूछताछ (लिंक क्लिक)", "red": "कूपन इस्तेमाल", "sales": "अनुमानित बिक्री",
         "base": "शुरुआत से पहले: {n} पूछताछ/हफ़्ता", "none": "इस हफ़्ते अभी कोई लाइव पोस्ट नहीं है। अपना ऑफर बताइए!",
         "per": "{n} कूपन × औसत बिल ₹{t}",
+        "photo": "📸 फ़ोटो मिल गई! अब इस हफ़्ते का ऑफर बताइए, पोस्ट इसी फ़ोटो के साथ बनेगी।",
     },
     "en": {
         "heard": "Heard", "trending": "Trending right now", "insights": "What worked for businesses like yours", "plan": "This week's plan",
@@ -43,6 +45,7 @@ T = {
         "rep": "Weekly report", "enq": "Enquiries (link clicks)", "red": "Coupons used", "sales": "Estimated sales",
         "base": "Before PracharAI: {n} enquiries/week", "none": "No live post this week yet. Tell me your offer!",
         "per": "{n} coupons × average bill ₹{t}",
+        "photo": "📸 Got your photo! Now tell me this week's offer and I'll build the post around it.",
     },
 }
 REPORT_WORDS = {"report", "रिपोर्ट", "riport"}
@@ -99,6 +102,7 @@ def draft(biz, brief, lang, previous=None, feedback=None):
     trending = brain.trends(biz, lang)
     data, pb = brain.generate(biz, brief, lang, code, previous=previous and previous["data"], feedback=feedback,
                               trending=trending)
+    data["photo"] = db.latest_photo(biz["id"])
     if previous:
         db.run("UPDATE campaigns SET data = ?, lang = ? WHERE id = ?", json.dumps(data, ensure_ascii=False), lang, previous["id"])
         cid = previous["id"]
@@ -106,11 +110,7 @@ def draft(biz, brief, lang, previous=None, feedback=None):
         cid = db.run("INSERT INTO campaigns (business_id, brief, lang, code, data) VALUES (?, ?, ?, ?, ?)",
                      biz["id"], brief, lang, code, json.dumps(data, ensure_ascii=False))
     s = T[lang]
-    post = {
-        "type": "post", "campaign_id": cid, "title": s["ready"], "image": f"/creative/{cid}.svg",
-        "caption": data["post"]["caption"], "channels": CHANNELS, "checks": data["compliance"],
-        "buttons": [{"id": f"approve:{cid}", "title": s["approve"]}, {"id": f"change:{cid}", "title": s["change"]}],
-    }
+    post = _post_card(cid, data, lang)
     if previous:
         return [post]
     return [
@@ -121,6 +121,34 @@ def draft(biz, brief, lang, previous=None, feedback=None):
         {"type": "plan", "title": s["plan"], "items": [[p["day"], p["action"]] for p in data["plan"]]},
         post,
     ]
+
+
+def _post_card(cid, data, lang):
+    s = T[lang]
+    return {  # ?p= changes with the photo so WhatsApp does not reuse its cached copy of the image
+        "type": "post", "campaign_id": cid, "title": s["ready"], "image": f"/creative/{cid}.svg?p={data.get('photo') or 0}",
+        "caption": data["post"]["caption"], "channels": CHANNELS, "checks": data["compliance"],
+        "buttons": [{"id": f"approve:{cid}", "title": s["approve"]}, {"id": f"change:{cid}", "title": s["change"]}],
+    }
+
+
+def add_photo(biz, raw, caption=""):
+    """An owner's photo goes into their next posts; with no caption it also redraws the draft waiting for approval."""
+    import io
+    from PIL import Image, ImageOps
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+    out = io.BytesIO()
+    ImageOps.fit(img, (1080, 560), centering=(0.5, 0.4)).save(out, "JPEG", quality=86)
+    pid = db.run("INSERT INTO photos (business_id, jpeg) VALUES (?, ?)", biz["id"], out.getvalue())
+    if caption.strip():
+        return handle(biz, message=caption)
+    camp = db.one("SELECT id FROM campaigns WHERE business_id = ? AND status = 'draft' ORDER BY id DESC LIMIT 1", biz["id"])
+    if not camp:
+        return [text(T[biz["lang"]]["photo"])]
+    camp = db.campaign(camp["id"])
+    camp["data"]["photo"] = pid
+    db.run("UPDATE campaigns SET data = ? WHERE id = ?", json.dumps(camp["data"], ensure_ascii=False), camp["id"])
+    return [_post_card(camp["id"], camp["data"], camp["lang"])]
 
 
 def publish(biz, cid):
@@ -233,37 +261,60 @@ def _toran(ink):
 
 
 def creative_svg(camp, biz):
-    """1080×1080 post. Fonts resolve from the page it is inlined into (Bricolage Grotesque + Mukta)."""
+    """1080×1080 post: the owner's photo on top when they sent one, else type on colour.
+    Fonts resolve from the page it is inlined into (Bricolage Grotesque + Mukta)."""
     p, hi = camp["data"]["post"], camp["lang"] == "hi"
     e = lambda v: escape(str(v), {'"': "&quot;", "'": "&apos;"})  # values also land in attributes
     festive = brain.season() == "festive"
     bg, ink, seal, seal_ink, pop = PALETTES.get("festive" if festive else biz["category"], PALETTES["retail"])
     dark = _dark(bg, ink)
+    jpeg = camp["data"].get("photo") and db.photo(camp["data"]["photo"])
     top = 56 if festive else 0
-    head = _wrap(p["headline"], 17, 2)
-    head_size = 92 if len(head) == 1 else 78
-    sub_y = 300 + top + (head_size + 4) * (len(head) - 1) + 96
-    sub = _wrap(p["offer_sub"], 20, 3)
+    if jpeg:  # photo 0–560, panel below; the seal sits on the seam
+        sx, sy, sr = 850, 560, 160
+        head = _wrap(p["headline"], 15, 2)
+        head_size = 66
+        head_y = [642 + 72 * i for i in range(len(head))]
+        sub = _wrap(p["offer_sub"], 28, 2)
+        sub_y = head_y[-1] + 66
+        sub_size = 36
+        photo = (f'<image href="data:image/jpeg;base64,{base64.b64encode(jpeg).decode()}" x="0" y="0" width="1080" height="560" preserveAspectRatio="xMidYMid slice"/>'
+                 f'<rect y="560" width="1080" height="520" fill="{bg}"/>')
+        pill = 168 if festive else 60  # below the garland's longest strands
+        name = (f'<rect x="60" y="{pill}" width="{min(760, 70 + 19 * _vlen(biz["name"] + biz["city"]))}" height="64" rx="32" fill="{bg}"/>'
+                f'<text x="88" y="{pill + 42}" font-size="30" font-weight="800">{e(biz["name"])}<tspan dx="14" font-weight="600" fill-opacity="0.72">{e(biz["city"])}</tspan></text>')
+    else:  # type on colour: headline top left, seal bottom right
+        sx, sy, sr = 815, 650, 205
+        head = _wrap(p["headline"], 17, 2)
+        head_size = 92 if len(head) == 1 else 78
+        head_y = [300 + top + (head_size + 4) * i for i in range(len(head))]
+        sub = _wrap(p["offer_sub"], 20, 3)
+        sub_y = head_y[-1] + 96
+        sub_size = 44
+        photo = ""
+        name = (f'<text x="84" y="{136 + top}" font-size="36" font-weight="800">{e(biz["name"])}</text>'
+                f'<text x="84" y="{180 + top}" font-size="28" font-weight="600" fill-opacity="0.72">{e(biz["city"])}</text>')
     big = _wrap(p["offer_big"], 7, 2)
-    big_size = min(150, int(310 / (0.6 * max(_vlen(l) for l in big))))
-    big_y = 650 - (big_size * 0.92) * (len(big) - 1) / 2 + big_size * 0.34
+    big_size = min(150 * sr // 205, int(sr * 1.5 / (0.6 * max(_vlen(l) for l in big))))
+    big_y = sy - (big_size * 0.92) * (len(big) - 1) / 2 + big_size * 0.34
     code = camp["code"]
     font = "'Bricolage Grotesque','Mukta','Noto Sans Devanagari',system-ui,sans-serif"
+    rot = f"rotate(-8 {sx} {sy})"
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" role="img" aria-label="{e(p['headline'])}">
 <defs><mask id="tk{camp['id']}"><rect x="84" y="868" width="540" height="128" rx="22" fill="#fff"/><circle cx="250" cy="868" r="16" fill="#000"/><circle cx="250" cy="996" r="16" fill="#000"/></mask></defs>
 <rect width="1080" height="1080" fill="{bg}"/>
+{photo}
 {_toran(ink) if festive else ""}
-<g transform="rotate(-8 815 650)">
-<path d="{_seal(827, 664, 205)}" fill="{pop}"/>
-<path d="{_seal(815, 650, 205)}" fill="{seal}"/>
-<circle cx="815" cy="650" r="171" fill="none" stroke="{seal_ink}" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round"/>
+<g transform="{rot}">
+<path d="{_seal(sx + 12, sy + 14, sr)}" fill="{pop}"/>
+<path d="{_seal(sx, sy, sr)}" fill="{seal}"/>
+<circle cx="{sx}" cy="{sy}" r="{sr - 34}" fill="none" stroke="{seal_ink}" stroke-opacity="0.55" stroke-width="3" stroke-dasharray="2 10" stroke-linecap="round"/>
 </g>
 <g font-family="{font}" fill="{ink}">
-<text x="84" y="{136 + top}" font-size="36" font-weight="800">{e(biz['name'])}</text>
-<text x="84" y="{180 + top}" font-size="28" font-weight="600" fill-opacity="0.72">{e(biz['city'])}</text>
-{"".join(f'<text x="80" y="{300 + top + (head_size + 4) * i}" font-size="{head_size}" font-weight="800" letter-spacing="-2">{e(line)}</text>' for i, line in enumerate(head))}
-{"".join(f'<text x="84" y="{sub_y + 54 * i}" font-size="44" font-weight="600">{e(line)}</text>' for i, line in enumerate(sub))}
-<g transform="rotate(-8 815 650)" fill="{seal_ink}" text-anchor="middle">{"".join(f'<text x="815" y="{big_y + big_size * 0.92 * i:.0f}" font-size="{big_size}" font-weight="800" letter-spacing="-3">{e(line)}</text>' for i, line in enumerate(big))}</g>
+{name}
+{"".join(f'<text x="80" y="{y}" font-size="{head_size}" font-weight="800" letter-spacing="-2">{e(line)}</text>' for y, line in zip(head_y, head))}
+{"".join(f'<text x="84" y="{sub_y + int(sub_size * 1.23) * i}" font-size="{sub_size}" font-weight="600">{e(line)}</text>' for i, line in enumerate(sub))}
+<g transform="{rot}" fill="{seal_ink}" text-anchor="middle">{"".join(f'<text x="{sx}" y="{big_y + big_size * 0.92 * i:.0f}" font-size="{big_size}" font-weight="800" letter-spacing="-3">{e(line)}</text>' for i, line in enumerate(big))}</g>
 <g mask="url(#tk{camp['id']})"><rect x="84" y="868" width="540" height="128" rx="22" fill="#fffdf8"/><rect x="84" y="868" width="166" height="128" fill="{pop}"/></g>
 <line x1="250" y1="890" x2="250" y2="974" stroke="{dark}" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="8 8"/>
 <text x="167" y="943" text-anchor="middle" font-size="30" font-weight="800" fill="{_dark(pop, '#1c1c1c')}">{"कूपन" if hi else "Coupon"}</text>
