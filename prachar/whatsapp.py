@@ -12,10 +12,10 @@ from . import brain, db, engine
 
 log = logging.getLogger("prachar.whatsapp")
 GRAPH = "https://graph.facebook.com/v27.0"
-TOKEN = os.getenv("WA_TOKEN", "")
-PHONE_ID = os.getenv("WA_PHONE_NUMBER_ID", "")
-APP_SECRET = os.getenv("WA_APP_SECRET", "")
-VERIFY_TOKEN = os.getenv("WA_VERIFY_TOKEN", "")
+TOKEN = os.getenv("WA_TOKEN", "").strip()
+PHONE_ID = os.getenv("WA_PHONE_NUMBER_ID", "").strip()
+APP_SECRET = os.getenv("WA_APP_SECRET", "").strip()
+VERIFY_TOKEN = os.getenv("WA_VERIFY_TOKEN", "").strip()
 
 
 def enabled():

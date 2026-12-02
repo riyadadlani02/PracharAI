@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import brain, db, engine, whatsapp
 
 logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("prachar.app")
 STATIC = Path(__file__).parent.parent / "static"
 app = FastAPI(title="PracharAI")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -147,7 +148,11 @@ def wa_verify(request: Request):
 @app.post("/webhook")
 async def wa_receive(request: Request, tasks: BackgroundTasks):
     body = await request.body()
-    if not whatsapp.enabled() or not whatsapp.signature_ok(body, request.headers.get("x-hub-signature-256")):
+    if not whatsapp.enabled():
+        log.warning("webhook rejected: WA_TOKEN or WA_PHONE_NUMBER_ID not set")
+        raise HTTPException(403)
+    if not whatsapp.signature_ok(body, request.headers.get("x-hub-signature-256")):
+        log.warning("webhook rejected: signature mismatch, check WA_APP_SECRET (secret set: %s)", bool(whatsapp.APP_SECRET))
         raise HTTPException(403)
     tasks.add_task(whatsapp.process, await request.json())
     return {"ok": True}
