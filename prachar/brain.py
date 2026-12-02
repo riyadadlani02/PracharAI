@@ -23,12 +23,15 @@ def season(today=None):
     return SEASONS.get((today or datetime.date.today()).month, "monsoon")
 
 
-def match_playbook(category, today=None):
-    rows = [p for p in PLAYBOOKS if p["category"] == category]
-    if not rows:
-        rows = [p for p in PLAYBOOKS if p["category"] == "retail"]
-    s = season(today)
-    return next((p for p in rows if p["season"] == s), next(p for p in rows if p["season"] == "any"))
+def playbooks_for(category):
+    return [p for p in PLAYBOOKS if p["category"] == category] or [p for p in PLAYBOOKS if p["category"] == "retail"]
+
+
+def match_playbook(category, today=None, key=None):
+    """The playbook Claude picked by key, else the one for the calendar season, else the year-round one."""
+    rows = playbooks_for(category)
+    by = {p["season"]: p for p in rows}
+    return by.get(key) or by.get(season(today)) or by["any"]
 
 
 def detect_lang(text, default):
@@ -50,6 +53,7 @@ class Post(BaseModel):
 
 
 class Campaign(BaseModel):
+    playbook: str = Field(description="Key of the playbook that fits the brief best")
     understood: str = Field(description="One sentence restating the owner's brief")
     insights: List[str] = Field(description="Exactly 3 insights restated from the playbook evidence, each under 15 words")
     plan: List[PlanItem] = Field(description="5 plan items for this week, each action under 12 words")
@@ -61,7 +65,8 @@ SYSTEM = """You are PracharAI, a marketing manager for small local businesses in
 
 Turn the owner's brief into this week's campaign:
 - Write every field in {language}. For Hindi use Devanagari script and simple everyday words; keep brand names and platform names (Instagram, Google, WhatsApp) in English.
-- Ground the insights and plan in the playbook evidence provided. Restate its numbers as given and add no statistics of your own.
+- Choose the playbook whose occasion fits the brief best: an occasion the owner names (a festival, exams, monsoon) outranks today's season, and "any" suits briefs with no occasion. Put its key in `playbook`.
+- Ground the insights and plan in the chosen playbook's evidence. Restate its numbers as given and add no statistics of your own.
 - The plan uses short weekday names in {language} and covers Instagram, Facebook, Google Business Profile and WhatsApp.
 - The caption mentions the business name, includes the coupon code {code} and ends with a clear call to book or visit on WhatsApp. Emojis are welcome in moderation.
 - Keep every claim honest and checkable: discounts as the owner stated them, no guaranteed results, no cure or outcome promises for health, education or fitness, and no invented testimonials. Record what you checked or changed in `compliance`.
@@ -72,24 +77,26 @@ def _client():
     return anthropic.Anthropic() if os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN") else None
 
 
-def generate(business, brief, lang, code, playbook, previous=None, feedback=None):
-    """Returns a campaign dict. Uses Claude when a key is set, otherwise a template built from the playbook."""
+def generate(business, brief, lang, code, previous=None, feedback=None):
+    """Returns (campaign dict, playbook used). Uses Claude when a key is set, otherwise a template."""
     client = _client()
     if client:
         try:
-            return _generate_claude(client, business, brief, lang, code, playbook, previous, feedback)
+            data = _generate_claude(client, business, brief, lang, code, previous, feedback)
+            return data, match_playbook(business["category"], key=data["playbook"])
         except (anthropic.APIError, ValueError) as e:  # ValueError covers refusals and schema mismatches
             log.warning("Claude call failed, using template: %s", e)
-    return _generate_template(business, brief, lang, code, playbook, feedback)
+    playbook = match_playbook(business["category"])
+    return _generate_template(business, brief, lang, code, playbook, feedback), playbook
 
 
-def _generate_claude(client, business, brief, lang, code, playbook, previous, feedback):
+def _generate_claude(client, business, brief, lang, code, previous, feedback):
     language = "Hindi" if lang == "hi" else "English"
     context = {
         "business": {k: business[k] for k in ("name", "category", "city")},
         "season": season(),
-        "playbook_evidence": {"peers": playbook["peers"]["en"], "insights": playbook["insights"]["en"],
-                              "plan": playbook["plan"]["en"]},
+        "playbooks": {p["season"]: {"peers": p["peers"]["en"], "insights": p["insights"]["en"], "plan": p["plan"]["en"]}
+                      for p in playbooks_for(business["category"])},
         "owner_brief": brief,
     }
     if previous:

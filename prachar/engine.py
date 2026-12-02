@@ -90,9 +90,8 @@ def handle(biz, message=None, button=None):
 
 
 def draft(biz, brief, lang, previous=None, feedback=None):
-    pb = brain.match_playbook(biz["category"])
     code = previous["code"] if previous else _new_code(biz["name"])
-    data = brain.generate(biz, brief, lang, code, pb, previous=previous and previous["data"], feedback=feedback)
+    data, pb = brain.generate(biz, brief, lang, code, previous=previous and previous["data"], feedback=feedback)
     if previous:
         db.run("UPDATE campaigns SET data = ?, lang = ? WHERE id = ?", json.dumps(data, ensure_ascii=False), lang, previous["id"])
         cid = previous["id"]
