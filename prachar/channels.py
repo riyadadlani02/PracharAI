@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 log = logging.getLogger("prachar.channels")
-GRAPH = "https://graph.facebook.com/v21.0"
+GRAPH = "https://graph.facebook.com/v27.0"
 env = os.getenv
 # ponytail: one shared demo account per channel; per-business Meta/Google OAuth when real owners connect their own
 LIVE_PHONES = {p.strip() for p in env("LIVE_POST_PHONES", "").split(",") if p.strip()}
