@@ -102,13 +102,15 @@ SIGNUP = {
            "missing": "बस यह और बताइए: {fields}", "fields": {"name": "दुकान का नाम", "category": "काम क्या है", "city": "शहर"},
            "done": "✅ {name}, {city} जुड़ गया! अब इस हफ़्ते का ऑफर बताइए, बोलकर या लिखकर।",
            "web": "नमस्ते! PracharAI इस्तेमाल करने के लिए पहले अपना बिज़नेस जोड़ें: {link}",
-           "voice": "माफ़ कीजिए, वॉइस नोट समझ नहीं आया। कृपया लिखकर भेजें।"},
+           "voice": "माफ़ कीजिए, वॉइस नोट समझ नहीं आया। कृपया लिखकर भेजें।",
+           "deleted": "🗑️ आपका सारा डेटा मिटा दिया गया। दोबारा शुरू करने के लिए कभी भी hi भेजें।"},
     "en": {"ask": "Hello! 🙏 I'm PracharAI, your marketing manager. To start, send one message or voice note with: "
                   "your shop's name, what you do (salon, café, clinic, coaching, gym or shop) and your city.",
            "missing": "Just tell me: {fields}", "fields": {"name": "shop name", "category": "what you do", "city": "city"},
            "done": "✅ {name}, {city} is set up! Now tell me this week's offer, by voice note or text.",
            "web": "Hello! Add your business first: {link}",
-           "voice": "Sorry, I could not process that voice note. Please type it."},
+           "voice": "Sorry, I could not process that voice note. Please type it.",
+           "deleted": "🗑️ All your data has been deleted. Send hi any time to start again."},
 }
 
 
@@ -163,7 +165,11 @@ def _process_one(m):
         msg = _incoming_text(m)
         if msg is None:
             return
-        cards = engine.handle(biz, message=msg) if msg else [engine.text(SIGNUP[biz["lang"]]["voice"])]
+        if msg.strip().lower() in ("delete", "डिलीट"):  # data deletion promised on /privacy
+            db.delete_business(biz["id"])
+            cards = [engine.text(SIGNUP[biz["lang"]]["deleted"])]
+        else:
+            cards = engine.handle(biz, message=msg) if msg else [engine.text(SIGNUP[biz["lang"]]["voice"])]
     for card in cards:
         for msg in card_to_messages(card):
             _send(sender, msg)

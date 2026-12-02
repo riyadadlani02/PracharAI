@@ -78,6 +78,13 @@ def business(bid):
     return one("SELECT * FROM businesses WHERE id = ?", bid)
 
 
+def delete_business(bid):
+    with conn() as c:
+        c.execute("DELETE FROM events WHERE campaign_id IN (SELECT id FROM campaigns WHERE business_id = ?)", (bid,))
+        c.execute("DELETE FROM campaigns WHERE business_id = ?", (bid,))
+        c.execute("DELETE FROM businesses WHERE id = ?", (bid,))
+
+
 def business_by_phone(phone):
     return one("SELECT * FROM businesses WHERE phone = ?", phone)
 
