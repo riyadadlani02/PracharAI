@@ -35,6 +35,22 @@ def _send_raw(body):
         log.error("WhatsApp send failed %s: %s", r.status_code, r.text)
 
 
+def self_check():
+    """Log what the token can reach (never the token), so a misconfigured setup shows up in the logs."""
+    if not enabled():
+        return
+    try:
+        d = httpx.get(f"{GRAPH}/debug_token", params={"input_token": TOKEN, "access_token": TOKEN}, timeout=30).json().get("data", {})
+        wa = {g["scope"]: g.get("target_ids") for g in d.get("granular_scopes", []) if g["scope"].startswith("whatsapp")}
+        phone = httpx.get(f"{GRAPH}/{PHONE_ID}", params={"fields": "display_phone_number"},
+                          headers={"Authorization": f"Bearer {TOKEN}"}, timeout=30).json()
+        log.info("WhatsApp self-check: valid=%s expires=%s type=%s whatsapp_scopes=%s phone=%s",
+                 d.get("is_valid"), d.get("expires_at"), d.get("type"), wa,
+                 phone.get("display_phone_number") or phone.get("error", {}).get("message", "")[:120])
+    except Exception as e:
+        log.warning("WhatsApp self-check failed: %s", e)
+
+
 def _send(to, payload):
     _send_raw({"messaging_product": "whatsapp", "to": to, **payload})
 

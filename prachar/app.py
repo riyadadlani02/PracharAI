@@ -1,6 +1,7 @@
 import hmac
 import html
 import logging
+import threading
 import re
 import secrets
 from pathlib import Path
@@ -18,6 +19,7 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("prachar.app")
 STATIC = Path(__file__).parent.parent / "static"
 app = FastAPI(title="PracharAI")
+threading.Thread(target=whatsapp.self_check, daemon=True).start()
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 db.init()
 
