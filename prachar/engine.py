@@ -16,7 +16,7 @@ CHANNELS = ["Instagram", "Facebook", "Google Business Profile", "WhatsApp Status
 
 T = {
     "hi": {
-        "heard": "सुना", "insights": "आपके जैसे बिज़नेस में क्या चला", "plan": "इस हफ़्ते का प्लान",
+        "heard": "सुना", "trending": "अभी क्या वायरल है", "insights": "आपके जैसे बिज़नेस में क्या चला", "plan": "इस हफ़्ते का प्लान",
         "ready": "आपकी पोस्ट तैयार है", "approve": "✅ मंज़ूर", "change": "✏️ बदलाव", "report": "📈 रिपोर्ट",
         "change_ask": "क्या बदलना है? बोलकर या लिखकर बताइए।",
         "live": "पोस्ट लाइव हो गई", "track": "ग्राहकों के लिए लिंक", "coupon": "कूपन",
@@ -30,7 +30,7 @@ T = {
         "per": "{n} कूपन × औसत बिल ₹{t}",
     },
     "en": {
-        "heard": "Heard", "insights": "What worked for businesses like yours", "plan": "This week's plan",
+        "heard": "Heard", "trending": "Trending right now", "insights": "What worked for businesses like yours", "plan": "This week's plan",
         "ready": "Your post is ready", "approve": "✅ Approve", "change": "✏️ Change", "report": "📈 Report",
         "change_ask": "What should I change? Send a voice note or type it.",
         "live": "Your post is live", "track": "Link for customers", "coupon": "Coupon",
@@ -95,7 +95,9 @@ def handle(biz, message=None, button=None):
 
 def draft(biz, brief, lang, previous=None, feedback=None):
     code = previous["code"] if previous else _new_code(biz["name"])
-    data, pb = brain.generate(biz, brief, lang, code, previous=previous and previous["data"], feedback=feedback)
+    trending = brain.trends(biz, lang)
+    data, pb = brain.generate(biz, brief, lang, code, previous=previous and previous["data"], feedback=feedback,
+                              trending=trending)
     if previous:
         db.run("UPDATE campaigns SET data = ?, lang = ? WHERE id = ?", json.dumps(data, ensure_ascii=False), lang, previous["id"])
         cid = previous["id"]
@@ -113,6 +115,8 @@ def draft(biz, brief, lang, previous=None, feedback=None):
     return [
         text(f"{s['heard']}: “{brief}”\n{data['understood']}"),
         {"type": "insights", "title": s["insights"], "peers": pb["peers"][lang], "items": data["insights"]},
+        *([{"type": "trends", "title": s["trending"], "items": trending["items"], "hashtags": trending["hashtags"]}]
+          if trending else []),
         {"type": "plan", "title": s["plan"], "items": [[p["day"], p["action"]] for p in data["plan"]]},
         post,
     ]

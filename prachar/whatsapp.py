@@ -47,6 +47,9 @@ def card_to_messages(card):
     t = card["type"]
     if t == "text":
         body = card["text"]
+    elif t == "trends":
+        body = f"*{card['title']}*\n" + "\n".join(f"• {x['format']}: {x['hook']}\n  {x['url']}" for x in card["items"]) + \
+            ("\n" + " ".join(card["hashtags"]) if card["hashtags"] else "")
     elif t in ("insights", "plan"):
         lines = card["items"] if t == "insights" else [f"{d}: {a}" for d, a in card["items"]]
         head = f"*{card['title']}*" + (f"\n_{card['peers']}_" if t == "insights" else "")

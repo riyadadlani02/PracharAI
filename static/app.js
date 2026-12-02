@@ -53,6 +53,11 @@ function render(card) {
     case "insights":
       return bubble("bot wide", h("📊 " + card.title), el("div", { className: "peers", textContent: card.peers }),
         el("ul", {}, ...card.items.map((x) => el("li", { textContent: x }))));
+    case "trends":
+      return bubble("bot wide", h("🔥 " + card.title),
+        el("ul", {}, ...card.items.map((x) => el("li", {}, el("b", { textContent: x.format }), " " + x.hook + " ",
+          /^https?:\/\//.test(x.url) ? el("a", { href: x.url, target: "_blank", rel: "noopener", textContent: "↗" }) : ""))),
+        card.hashtags.length ? el("div", { className: "chips" }, ...card.hashtags.map((t) => el("span", { className: "chip", textContent: t }))) : "");
     case "plan":
       return bubble("bot wide", h("🗓️ " + card.title), el("ul", { className: "plan" },
         ...card.items.map(([d, a]) => el("li", {}, el("b", { textContent: d }), " " + a))));
