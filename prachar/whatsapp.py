@@ -55,8 +55,10 @@ def card_to_messages(card):
         body = (f"*{card['title']}*\n\n{card['caption']}\n\n🖼️ {engine.BASE_URL}{card['image']}\n\n"
                 + "\n".join(f"🛡️ {c}" for c in card["checks"]))
     elif t == "published":
-        body = (f"*{card['title']}* ✅\n" + ", ".join(card["channels"]) +
-                f"\n\n{card['link_label']}: {card['link']}\n{card['code_label']}: {card['code']}\n\n_{card['note']}_")
+        body = (f"*{card['title']}*\n" + "\n".join(
+                    f"{c['name']}: {c['status']}" + (f" {c['url']}" if c["url"] else "") for c in card["channels"]) +
+                f"\n\n{card['link_label']}: {card['link']}\n{card['code_label']}: {card['code']}" +
+                (f"\n\n_{card['note']}_" if card["note"] else ""))
     elif t == "report":
         body = f"*{card['title']}*\n" + "\n".join(
             f"{m['label']}: *{m['value']}* ({m['note']})" for m in card["metrics"]

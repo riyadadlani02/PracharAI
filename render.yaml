@@ -7,3 +7,21 @@ services:
     envVars:
       - key: ANTHROPIC_API_KEY
         sync: false
+      - key: LIVE_POST_PHONES
+        sync: false
+      - key: FB_PAGE_ID
+        sync: false
+      - key: FB_PAGE_TOKEN
+        sync: false
+      - key: IG_USER_ID
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
+        sync: false
+      - key: GBP_ACCOUNT_ID
+        sync: false
+      - key: GBP_LOCATION_ID
+        sync: false

@@ -35,6 +35,8 @@ def test_full_loop():
 
     pub = say(button=f"approve:{post['campaign_id']}")[0]
     assert pub["type"] == "published"
+    assert [ch["name"] for ch in pub["channels"]][-1] == "WhatsApp Status"
+    assert c.get(post["image"].replace(".svg", ".jpg")).content[:2] == b"\xff\xd8"  # Instagram needs a real JPEG
     code = pub["code"]
     assert c.get(f"/c/{code}").status_code == 200  # customer visit = enquiry
     assert code in say(text=code.lower())[0]["text"]  # shop records a redemption

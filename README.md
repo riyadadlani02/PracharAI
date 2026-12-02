@@ -50,6 +50,16 @@ docker build -t pracharai . && docker run -p 8000:8000 --env-file .env pracharai
 3. Deploy somewhere public (set `PUBLIC_BASE_URL` to that URL) and set the webhook URL to `https://<your-host>/webhook` with the same verify token. Subscribe to `messages`.
 4. Register the owner's number in the web app first. Messages from unknown numbers get a sign-up link.
 
+## Post to real accounts
+
+Approved posts go to a demo Instagram, Facebook Page and Google Business Profile once their keys are set (see `.env.example`). Channels without keys show as demo. The public demo is open to anyone, so only owners whose WhatsApp number is in `LIVE_POST_PHONES` post for real.
+
+- **Facebook + Instagram:** a Facebook Page, an Instagram professional account linked to it, and a Meta developer app with `pages_manage_posts`, `instagram_basic` and `instagram_content_publish`. In development mode the app posts for its own admins without App Review. Set `FB_PAGE_ID`, `IG_USER_ID` and a long-lived Page token as `FB_PAGE_TOKEN`.
+- **Google Business Profile:** a verified profile and Business Profile API access (Google approves it by form). Set the OAuth client, a refresh token with the `business.manage` scope, `GBP_ACCOUNT_ID` and `GBP_LOCATION_ID`.
+- **WhatsApp Status:** WhatsApp has no API for posting a Status, so the owner gets the image to save and post from their phone.
+
+Instagram fetches the image from `/creative/<id>.jpg`, so live posting needs the public deploy, not localhost.
+
 ## Test
 
 ```bash

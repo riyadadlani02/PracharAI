@@ -64,10 +64,13 @@ function render(card) {
         buttons(card.buttons));
     case "published":
       return bubble("bot wide", h("🚀 " + card.title),
-        el("div", { textContent: card.channels.map((c) => "✓ " + c).join("\n") }),
+        el("ul", { className: "chans" }, ...card.channels.map((c) => el("li", {},
+          el("b", { textContent: c.name }), " ",
+          c.url ? el("a", { href: c.url, target: "_blank", rel: "noopener", textContent: c.status }) : c.status,
+          c.error ? el("small", { className: "err", textContent: " " + c.error }) : ""))),
         el("p", {}, card.link_label + ": ", el("a", { href: card.link, target: "_blank", rel: "noopener", textContent: card.link })),
         el("div", {}, card.code_label + ": ", el("b", { textContent: card.code })),
-        el("p", { className: "note", textContent: card.note }), buttons(card.buttons));
+        card.note ? el("p", { className: "note", textContent: card.note }) : "", buttons(card.buttons));
     case "report":
       return bubble("bot wide", h("📈 " + card.title),
         el("div", { className: "kpis" }, ...card.metrics.map((m) =>

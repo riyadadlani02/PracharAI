@@ -9,7 +9,7 @@ import re
 import unicodedata
 from xml.sax.saxutils import escape
 
-from . import brain, db
+from . import brain, channels, db
 
 BASE_URL = (os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:8000").rstrip("/")
 CHANNELS = ["Instagram", "Facebook", "Google Business Profile", "WhatsApp Status"]
@@ -20,7 +20,9 @@ T = {
         "ready": "आपकी पोस्ट तैयार है", "approve": "✅ मंज़ूर", "change": "✏️ बदलाव", "report": "📈 रिपोर्ट",
         "change_ask": "क्या बदलना है? बोलकर या लिखकर बताइए।",
         "live": "पोस्ट लाइव हो गई", "track": "ग्राहकों के लिए लिंक", "coupon": "कूपन",
-        "sim": "डेमो: चैनल पर पोस्टिंग Meta/Google की मंज़ूरी के बाद असली होगी।",
+        "sim": "डेमो वाले चैनल खाता जुड़ते ही असली पोस्ट करेंगे।",
+        "st": {"live": "✅ लाइव", "simulated": "○ डेमो, खाता जुड़ा नहीं", "failed": "⚠️ नहीं हो पाया",
+               "manual": "📲 इमेज सेव करके अपने स्टेटस पर लगाएँ"},
         "redeemed": "✅ कूपन {code} दर्ज हो गया। इस हफ़्ते अब तक {n} बार इस्तेमाल हुआ।",
         "already": "यह पोस्ट पहले ही लाइव है।", "empty": "एक छोटा वॉइस नोट या मैसेज भेजिए, जैसे आपका ऑफर क्या है।",
         "rep": "हफ़्ते की रिपोर्ट", "enq": "पूछताछ (लिंक क्लिक)", "red": "कूपन इस्तेमाल", "sales": "अनुमानित बिक्री",
@@ -32,7 +34,9 @@ T = {
         "ready": "Your post is ready", "approve": "✅ Approve", "change": "✏️ Change", "report": "📈 Report",
         "change_ask": "What should I change? Send a voice note or type it.",
         "live": "Your post is live", "track": "Link for customers", "coupon": "Coupon",
-        "sim": "Demo: channel posting goes live once Meta/Google API access is approved.",
+        "sim": "Channels marked demo post for real once their account is connected.",
+        "st": {"live": "✅ Live", "simulated": "○ Demo, account not connected", "failed": "⚠️ Failed",
+               "manual": "📲 Save the image and post it to your Status"},
         "redeemed": "✅ Coupon {code} recorded. Used {n} times so far this week.",
         "already": "This post is already live.", "empty": "Send a short voice note or message about your offer.",
         "rep": "Weekly report", "enq": "Enquiries (link clicks)", "red": "Coupons used", "sales": "Estimated sales",
@@ -121,10 +125,13 @@ def publish(biz, cid):
     s = T[camp["lang"]]
     if camp["status"] == "published":
         return [text(s["already"])]
-    # ponytail: channel posting is simulated; swap in Meta Graph / Google Business Profile calls once API access is approved
     db.run("UPDATE campaigns SET status = 'published', published_at = datetime('now') WHERE id = ?", cid)
-    return [{"type": "published", "title": s["live"], "channels": CHANNELS, "note": s["sim"],
-             "link": f"{BASE_URL}/c/{camp['code']}", "link_label": s["track"], "code": camp["code"],
+    link = f"{BASE_URL}/c/{camp['code']}"
+    results = channels.post_all(biz, f"{BASE_URL}/creative/{cid}.jpg", camp["data"]["post"]["caption"], link, camp["lang"])
+    rows = [{"name": r["name"], "status": s["st"][r["status"]], "url": r.get("url"), "error": r.get("error")} for r in results]
+    note = s["sim"] if any(r["status"] == "simulated" for r in results) else ""
+    return [{"type": "published", "title": s["live"], "channels": rows, "note": note,
+             "link": link, "link_label": s["track"], "code": camp["code"],
              "code_label": s["coupon"], "buttons": [{"id": "report:", "title": s["report"]}]}]
 
 
@@ -257,3 +264,17 @@ def creative_svg(camp, biz):
 <rect x="672" y="884" width="324" height="80" rx="40" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-opacity="0.7" stroke-width="2.5"/>
 <text x="834" y="934" text-anchor="middle" font-size="28" font-weight="600">{"WhatsApp पर बुक करें" if hi else "Book on WhatsApp"} <tspan fill="{gold}" font-weight="800">→</tspan></text>
 </g></svg>"""
+
+
+FONTS = os.path.join(os.path.dirname(__file__), "fonts")
+
+
+def creative_jpeg(camp, biz):
+    """Instagram takes JPEG only; the bundled fonts keep Devanagari shaped the same as in the browser."""
+    import io
+    import resvg_py
+    from PIL import Image
+    png = resvg_py.svg_to_bytes(svg_string=creative_svg(camp, biz), font_dirs=[FONTS], skip_system_fonts=True)
+    out = io.BytesIO()
+    Image.open(io.BytesIO(png)).convert("RGB").save(out, "JPEG", quality=92)
+    return out.getvalue()

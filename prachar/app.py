@@ -103,6 +103,14 @@ def creative(cid: int):
     return Response(engine.creative_svg(camp, db.business(camp["business_id"])), media_type="image/svg+xml")
 
 
+@app.get("/creative/{cid}.jpg")
+def creative_jpg(cid: int):
+    camp = db.campaign(cid)
+    if not camp:
+        raise HTTPException(404)
+    return Response(engine.creative_jpeg(camp, db.business(camp["business_id"])), media_type="image/jpeg")
+
+
 @app.get("/c/{code}", response_class=HTMLResponse)
 def landing(code: str):
     camp = db.campaign_by_code(code.upper())
