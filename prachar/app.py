@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import brain, db, engine, whatsapp
+from . import db, engine, whatsapp
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("prachar.app")
@@ -76,14 +76,13 @@ def index():
 
 
 @app.post("/api/businesses")
-def create_business(b: BusinessIn, tasks: BackgroundTasks):
+def create_business(b: BusinessIn):
     # ponytail: no phone verification yet; add a WhatsApp OTP before real owners sign up on the web
     if db.business_by_phone(b.phone):
         raise HTTPException(409, "this WhatsApp number is already registered")
     fields = {**b.model_dump(), "token": secrets.token_urlsafe(24)}
     bid = db.run(f"INSERT INTO businesses ({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})",
                  *fields.values())
-    tasks.add_task(brain.trends, fields, b.lang)  # warm the trend search while the owner types their first offer
     return {**public(db.business(bid)), "token": fields["token"]}  # the only time the key is returned
 
 

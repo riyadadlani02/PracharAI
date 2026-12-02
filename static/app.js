@@ -41,8 +41,8 @@ function artwork(url) {
 }
 
 const WAIT = {
-  hi: ["आपके जैसे बिज़नेस में क्या चला, देख रहे हैं…", "हफ़्ते का प्लान बना रहे हैं…", "पोस्ट डिज़ाइन कर रहे हैं…"],
-  en: ["Checking what worked for businesses like yours…", "Planning your week…", "Designing your post…"],
+  hi: ["आपके ऑफर पर कौन सी पोस्ट वायरल हैं, देख रहे हैं…", "आपके जैसे बिज़नेस में क्या चला, देख रहे हैं…", "हफ़्ते का प्लान बना रहे हैं…", "पोस्ट डिज़ाइन कर रहे हैं…"],
+  en: ["Finding posts going viral for your offer…", "Checking what worked for businesses like yours…", "Planning your week…", "Designing your post…"],
 };
 
 function render(card) {
@@ -62,7 +62,7 @@ function render(card) {
       return bubble("bot wide", h("🗓️ " + card.title), el("ul", { className: "plan" },
         ...card.items.map(([d, a]) => el("li", {}, el("b", { textContent: d }), " " + a))));
     case "post":
-      return bubble("bot wide", h("🎨 " + card.title), artwork(card.image),
+      return bubble("bot wide", h("🎨 " + card.title), card.style ? el("div", { className: "note", textContent: "✨ " + card.style }) : "", artwork(card.image),
         el("div", { textContent: card.caption }),
         el("div", { className: "chips" }, ...card.channels.map((c) => el("span", { className: "chip", textContent: c }))),
         ...card.checks.map((c) => el("div", { className: "check", textContent: "🛡️ " + c })),

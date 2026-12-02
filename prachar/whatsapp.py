@@ -4,7 +4,6 @@ import hmac
 import logging
 import os
 import secrets
-import threading
 
 import httpx
 
@@ -60,7 +59,8 @@ def card_to_messages(card):
         head = f"*{card['title']}*" + (f"\n_{card['peers']}_" if t == "insights" else "")
         body = head + "\n" + "\n".join(f"• {x}" for x in lines)
     elif t == "post":
-        body = f"*{card['title']}*\n\n{card['caption']}\n\n" + "\n".join(f"🛡️ {c}" for c in card["checks"])
+        body = (f"*{card['title']}*\n" + (f"_✨ {card['style']}_\n" if card.get("style") else "") +
+                f"\n{card['caption']}\n\n" + "\n".join(f"🛡️ {c}" for c in card["checks"]))
         image = {"type": "image", "image": {"link": engine.BASE_URL + card["image"].replace(".svg", ".jpg")}}
         return [{"type": "interactive", "interactive": {
             "type": "button", "header": image, "body": {"text": body[:1024]},
@@ -140,7 +140,6 @@ def _signup(sender, msg):
     fields = {"name": got["name"][:60], "category": got["category"], "city": got["city"][:40], "phone": sender,
               "lang": lang, "token": secrets.token_urlsafe(24)}
     db.run(f"INSERT INTO businesses ({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})", *fields.values())
-    threading.Thread(target=brain.trends, args=(fields, lang), daemon=True).start()  # ready by the first offer
     return [engine.text(s["done"].format(**fields))]
 
 
@@ -155,6 +154,7 @@ def _process_one(m):
     if "id" in m:
         _typing(m["id"])
     biz = db.business_by_phone(sender)
+    notify = lambda card: [_send(sender, x) for x in card_to_messages(card)]
     if not biz:
         # ponytail: each message is read on its own; a partial answer is asked again for the missing parts only
         msg = _incoming_text(m)
@@ -163,7 +163,7 @@ def _process_one(m):
         cards = engine.handle(biz, button=m["interactive"]["button_reply"]["id"])
     elif m.get("type") == "image":
         photo, _ = _download(m["image"]["id"])
-        cards = engine.add_photo(biz, photo, m["image"].get("caption", ""))
+        cards = engine.add_photo(biz, photo, m["image"].get("caption", ""), notify=notify)
     else:
         msg = _incoming_text(m)
         if msg is None:
@@ -172,7 +172,7 @@ def _process_one(m):
             db.delete_business(biz["id"])
             cards = [engine.text(SIGNUP[biz["lang"]]["deleted"])]
         else:
-            cards = engine.handle(biz, message=msg) if msg else [engine.text(SIGNUP[biz["lang"]]["voice"])]
+            cards = engine.handle(biz, message=msg, notify=notify) if msg else [engine.text(SIGNUP[biz["lang"]]["voice"])]
     for card in cards:
         for msg in card_to_messages(card):
             _send(sender, msg)

@@ -47,6 +47,13 @@ class PlanItem(BaseModel):
 
 
 class Post(BaseModel):
+    layout: Literal["offer", "list", "before_after"] = Field(
+        description="offer: the price or discount as a big sticker; list: a saveable list (tips, what is included, or a price menu); "
+                    "before_after: a transformation contrast")
+    style_note: str = Field(description="Under 12 words: the viral format this post follows")
+    points: List[str] = Field(
+        description="list: 3-4 rows, each under 26 characters; before_after: exactly 2 rows, the before state then the after "
+                    "state, each under 30 characters; offer: empty")
     headline: str = Field(description="2-4 words, at most 24 characters, for the top of the creative")
     offer_big: str = Field(description="The offer in at most 10 characters, shown very large, e.g. a percentage or FREE")
     offer_sub: str = Field(description="At most 45 characters: what the offer is on and until when")
@@ -88,25 +95,25 @@ class Trends(BaseModel):
 
 
 TRENDS_SYSTEM = """You research what is going viral on social media for small local businesses in India.
-Search the web for Instagram reels, Facebook posts and Google Business offers by {category} businesses in India that are getting unusually high engagement in the last few weeks, favouring {city} and the current season ({season}) and any festival coming up.
-Report the patterns behind them: the format and the hook. Write in {language}, in your own words, about the pattern itself; other businesses' names, captions and people stay out of it. Give each trend the URL of a search result that shows it.
+Search the web for Instagram posts and reels, Facebook posts and Google Business offers by {category} businesses in India about the owner's topic that are getting unusually high engagement in the last few weeks, favouring {city} and the current season ({season}) and any festival coming up.
+Report the patterns behind them: the format, including how a static post is laid out, and the hook. Write in {language}, in your own words, about the pattern itself; other businesses' names, captions and people stay out of it. Give each trend the URL of a search result that shows it.
 """
 TRENDS_TTL = 12 * 3600
 _trends_cache = {}  # ponytail: per-process cache, lost on restart; a DB table if several workers run
 
 
-def trends(business, lang):
-    """What is working on social media right now for this kind of business, or None if search is off or fails."""
+def trends(business, lang, topic):
+    """What is going viral right now for this topic (the owner's brief), or None if search is off or fails."""
     client = _client()
     if not client:
         return None
-    key = (business["category"], business["city"].lower(), lang)
+    key = (business["category"], business["city"].lower(), lang, topic.strip().lower())
     hit = _trends_cache.get(key)
     if hit and time.time() - hit[0] < TRENDS_TTL:
         return hit[1]
     system = TRENDS_SYSTEM.format(category=business["category"], city=business["city"], season=season(),
                                   language="Hindi (Devanagari)" if lang == "hi" else "English")
-    messages = [{"role": "user", "content": f"Find what is trending now for {business['category']} businesses."}]
+    messages = [{"role": "user", "content": f"Owner's topic: {topic}"}]
     tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 4,
               "user_location": {"type": "approximate", "country": "IN", "city": business["city"]}}]
     try:
@@ -142,7 +149,8 @@ Turn the owner's brief into this week's campaign:
 - Write every field in {language}. For Hindi use Devanagari script and simple everyday words; keep brand names and platform names (Instagram, Google, WhatsApp) in English.
 - Choose the playbook whose occasion fits the brief best: an occasion the owner names (a festival, exams, monsoon) outranks today's season, and "any" suits briefs with no occasion. Put its key in `playbook`.
 - Ground the insights and plan in the chosen playbook's evidence. Restate its numbers as given and add no statistics of your own.
-- When `trending_now` is present, build the post on the trending format and hook that best fit the brief: the headline, the offer layout and the caption's opening follow that pattern, in original wording. One plan item makes the trending format (for example the reel). One insight names what is trending now; the other two come from the playbook.
+- When `trending_now` is present, build the post on the viral format and hook that best fit the brief: choose the `layout` closest to that format, and let the headline, points and caption's opening follow its pattern in original wording; `style_note` names the format. Without it, use the offer layout.
+- A before_after post describes what the service does, never a promised result for this customer. One plan item makes the trending format (for example the reel). One insight names what is trending now; the other two come from the playbook.
 - The plan uses short weekday names in {language} and covers Instagram, Facebook, Google Business Profile and WhatsApp.
 - The caption mentions the business name, includes the coupon code {code} and ends with a clear call to book or visit on WhatsApp. Emojis are welcome in moderation.
 - Keep every claim honest and checkable: discounts as the owner stated them, no guaranteed results, no cure or outcome promises for health, education or fitness, and no invented testimonials. Record what you checked or changed in `compliance`.
@@ -201,6 +209,7 @@ def _generate_template(business, brief, lang, code, playbook, feedback):
         "insights": playbook["insights"][lang],
         "plan": [{"day": d, "action": a} for d, a in playbook["plan"][lang]],
         "post": {
+            "layout": "offer", "style_note": "", "points": [],
             "headline": business["name"],
             "offer_big": "ऑफर" if hi else "OFFER",
             "offer_sub": text[:60],
